@@ -139,7 +139,9 @@ func TestGrep_LargeFileStreams(t *testing.T) {
 		}
 		out = o
 	})
-	assertStreamed(t, "grep", allocated)
+	if !raceBuild {
+		assertStreamed(t, "grep", allocated)
+	}
 
 	if len(out.Matches) != 1 {
 		t.Fatalf("expected the one match on the last line, got %d", len(out.Matches))

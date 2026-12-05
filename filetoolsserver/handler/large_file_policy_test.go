@@ -954,7 +954,7 @@ func TestGrep_ContextIsBuiltOnlyForTheReturnedPage(t *testing.T) {
 		t.Fatalf("want lines 5001-5010 with 1000 lines before each, got %d matches from line %d", len(out.Matches), out.Matches[0].Line)
 	}
 	// The old way: 5011 matches, each with its own 1000 strings of 114 bytes.
-	if allocated > 32<<20 {
+	if !raceBuild && allocated > 32<<20 {
 		t.Errorf("allocated %d MB for a page of 10 matches", allocated>>20)
 	}
 }
@@ -980,7 +980,7 @@ func TestGrep_TrailingContextIsBuiltOnlyForTheReturnedPage(t *testing.T) {
 		!strings.HasPrefix(out.Matches[0].After[0], "match 005002") || !strings.HasPrefix(out.Matches[9].After[999], "match 006010") {
 		t.Fatalf("want lines 5001-5010 with 1000 lines after each, got %d matches from line %d", len(out.Matches), out.Matches[0].Line)
 	}
-	if allocated > 32<<20 {
+	if !raceBuild && allocated > 32<<20 {
 		t.Errorf("allocated %d MB for a page of 10 matches", allocated>>20)
 	}
 
