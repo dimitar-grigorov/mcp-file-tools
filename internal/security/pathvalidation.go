@@ -22,6 +22,10 @@ func ValidatePath(requestedPath string, allowedDirs []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// A stream would let delete_file strip Mark-of-the-Web from "tool.exe:Zone.Identifier".
+	if namesStream(absolute) {
+		return "", fmt.Errorf("%w: %s", ErrStreamPath, absolute)
+	}
 
 	normalized := normalizePath(absolute)
 

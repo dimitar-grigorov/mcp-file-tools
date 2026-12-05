@@ -24,6 +24,9 @@ var (
 	// ErrParentNotExists is returned when the parent directory does not exist.
 	ErrParentNotExists = errkind.New(errkind.InvalidPath, "parent directory does not exist")
 
+	// ErrStreamPath is returned for an NTFS alternate data stream path such as "a.txt:Zone.Identifier".
+	ErrStreamPath = errkind.New(errkind.InvalidPath, "alternate data streams are not supported - remove the colon and stream name")
+
 	// ErrNotDirectory is returned when a path is expected to be a directory but is not.
 	ErrNotDirectory = errkind.New(errkind.InvalidPath, "path is not a directory")
 )

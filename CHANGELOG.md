@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 - Shorter server instructions: the allowed-directories hint, which the error already carries, and the bug-report link are gone.
-
+- **Security:** Windows paths naming an NTFS alternate data stream (`a.txt:Zone.Identifier`, `a.txt::$DATA`) are refused, so `delete_file` can no longer strip Mark-of-the-Web.
 ## [4.6.3] - 2026-11-23
 
 - **Security:** built with Go 1.27.4 (GO-2026-6859).

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"unicode/utf16"
 	"unsafe"
 
@@ -45,6 +46,11 @@ func pathsEqual(first, second string) bool {
 func pathHasPrefix(path, prefix string) bool {
 	p, pre := utf16.Encode([]rune(path)), utf16.Encode([]rune(prefix))
 	return len(p) >= len(pre) && equalFoldUTF16(p[:len(pre)], pre)
+}
+
+// namesStream reports an NTFS stream ("a.txt:Zone.Identifier", "a.txt::$DATA"); colons are invalid in Windows names.
+func namesStream(absolute string) bool {
+	return strings.Contains(absolute[len(filepath.VolumeName(absolute)):], ":")
 }
 
 // expandShortPath expands 8.3 components ("PROGRA~1") so the lexical gate compares like with like; input on failure.

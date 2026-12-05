@@ -199,3 +199,48 @@ func TestValidatePath_CyrillicCaseIsSameDir(t *testing.T) {
 		t.Errorf("%q: %v", other, err)
 	}
 }
+
+// A stream path reads or deletes a file's hidden stream, so Zone.Identifier would strip Mark-of-the-Web.
+func TestValidatePath_RejectsAlternateDataStreams(t *testing.T) {
+	allowed := t.TempDir()
+	file := filepath.Join(allowed, "tool.exe")
+	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{
+		file + ":Zone.Identifier",
+		file + "::$DATA",
+		file + ":s:$DATA",
+		filepath.Join(allowed, "dir:s", "a.txt"),
+		`\\?\` + file + ":Zone.Identifier",
+	} {
+		if _, err := ValidatePath(path, []string{allowed}); !errors.Is(err, ErrStreamPath) {
+			t.Errorf("ValidatePath(%q) error = %v, want ErrStreamPath", path, err)
+		}
+		if _, err := ValidateEntryPath(path, []string{allowed}); !errors.Is(err, ErrStreamPath) {
+			t.Errorf("ValidateEntryPath(%q) error = %v, want ErrStreamPath", path, err)
+		}
+	}
+	if _, err := ValidatePath(file, []string{allowed}); err != nil {
+		t.Errorf("ValidatePath(%q): %v", file, err)
+	}
+}
+
+func TestNamesStream(t *testing.T) {
+	cases := map[string]bool{
+		`C:\work\a.txt`:               false,
+		`C:\`:                         false,
+		`\\?\C:\work\a.txt`:           false,
+		`\\.\C:\work\a.txt`:           false,
+		`\\server\share\a.txt`:        false,
+		`\\?\UNC\server\share\a.txt`:  false,
+		`C:\work\a.txt:s`:             true,
+		`\\server\share\a.txt::$DATA`: true,
+		`\\?\C:\work\a.txt:s`:         true,
+	}
+	for path, want := range cases {
+		if got := namesStream(path); got != want {
+			t.Errorf("namesStream(%q) = %v, want %v", path, got, want)
+		}
+	}
+}

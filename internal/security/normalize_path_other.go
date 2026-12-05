@@ -12,6 +12,11 @@ func expandShortPath(path string) string {
 	return path
 }
 
+// namesStream is false: a colon is an ordinary name character outside Windows.
+func namesStream(string) bool {
+	return false
+}
+
 func pathsEqual(first, second string) bool {
 	return first == second
 }
