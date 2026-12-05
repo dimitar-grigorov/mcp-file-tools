@@ -8,56 +8,168 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
-	"os"
+	"io"
 	"strings"
 
 	"github.com/dimitar-grigorov/mcp-file-tools/v4/internal/encoding"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+// eolConverter rewrites line endings per code unit as the bytes stream through: 1 byte wide for the ASCII-transparent encodings, 2 for UTF-16, 4 for UTF-32.
+// It counts on the way, so the same pass over io.Discard answers what the file has. The input must be BOM-free.
+type eolConverter struct {
+	w            io.Writer
+	width        int
+	littleEndian bool
+	crlf         bool // target style
+
+	unit      []byte // a code unit split across writes
+	pendingCR bool   // a CR waiting to learn whether an LF follows
+	info      LineEndingInfo
+	sawNUL    bool
+	size      int64
+	err       error
+}
+
+func newEOLConverter(w io.Writer, targetStyle string, width int, littleEndian bool) *eolConverter {
+	return &eolConverter{w: w, width: width, littleEndian: littleEndian, crlf: targetStyle == LineEndingCRLF}
+}
+
+func (c *eolConverter) Write(p []byte) (int, error) {
+	n := len(p)
+	c.size += int64(n)
+	if c.width == 1 {
+		c.writeBytes(p)
+		return n, c.err
+	}
+	for len(c.unit) > 0 && len(p) > 0 {
+		c.unit = append(c.unit, p[0])
+		p = p[1:]
+		if len(c.unit) == c.width {
+			c.writeUnit(c.unit)
+			c.unit = c.unit[:0]
+		}
+	}
+	for ; len(p) >= c.width; p = p[c.width:] {
+		c.writeUnit(p[:c.width])
+	}
+	c.unit = append(c.unit, p...)
+	return n, c.err
+}
+
+// writeBytes is the 1-byte path, copying the text between line breaks in runs.
+func (c *eolConverter) writeBytes(p []byte) {
+	if !c.sawNUL && bytes.IndexByte(p, 0) >= 0 {
+		c.sawNUL = true
+	}
+	for len(p) > 0 {
+		if c.pendingCR {
+			c.pendingCR = false
+			if p[0] == '\n' {
+				c.info.CRLFCount++
+				c.lineBreak()
+				p = p[1:]
+				continue
+			}
+			c.put([]byte{'\r'}) // a lone CR is not a line break here
+		}
+		i := bytes.IndexAny(p, "\r\n")
+		if i < 0 {
+			c.put(p)
+			return
+		}
+		c.put(p[:i])
+		if p[i] == '\r' {
+			c.pendingCR = true
+		} else {
+			c.info.LFCount++
+			c.lineBreak()
+		}
+		p = p[i+1:]
+	}
+}
+
+func (c *eolConverter) writeUnit(unit []byte) {
+	var value uint32
+	switch {
+	case c.width == 2 && c.littleEndian:
+		value = uint32(binary.LittleEndian.Uint16(unit))
+	case c.width == 2:
+		value = uint32(binary.BigEndian.Uint16(unit))
+	case c.littleEndian:
+		value = binary.LittleEndian.Uint32(unit)
+	default:
+		value = binary.BigEndian.Uint32(unit)
+	}
+	if c.pendingCR {
+		c.pendingCR = false
+		if value == '\n' {
+			c.info.CRLFCount++
+			c.lineBreak()
+			return
+		}
+		c.put(c.encode('\r'))
+	}
+	switch value {
+	case '\r':
+		c.pendingCR = true
+	case '\n':
+		c.info.LFCount++
+		c.lineBreak()
+	default:
+		c.put(unit)
+	}
+}
+
+// encode spells one ASCII character as a code unit.
+func (c *eolConverter) encode(ch byte) []byte {
+	unit := make([]byte, c.width)
+	if c.littleEndian {
+		unit[0] = ch
+	} else {
+		unit[c.width-1] = ch
+	}
+	return unit
+}
+
+func (c *eolConverter) lineBreak() {
+	if c.crlf {
+		c.put(c.encode('\r'))
+	}
+	c.put(c.encode('\n'))
+}
+
+func (c *eolConverter) put(p []byte) {
+	if c.err == nil && len(p) > 0 {
+		_, c.err = c.w.Write(p)
+	}
+}
+
+// finish flushes a trailing CR and reports a write error or a file that is not whole code units.
+func (c *eolConverter) finish() error {
+	if c.pendingCR {
+		c.pendingCR = false
+		c.put(c.encode('\r'))
+	}
+	if c.err != nil {
+		return c.err
+	}
+	if len(c.unit) > 0 {
+		return fmt.Errorf("truncated data: %d bytes is not a whole number of %d-byte code units", c.size, c.width)
+	}
+	return nil
+}
+
 // convertWideLineEndings rewrites line endings per code unit, 2 bytes wide for UTF-16 and 4 for UTF-32. Data must be BOM-free.
 func convertWideLineEndings(data []byte, targetStyle string, width int, littleEndian bool) ([]byte, error) {
-	if len(data)%width != 0 {
-		return nil, fmt.Errorf("truncated data: %d bytes is not a whole number of %d-byte code units", len(data), width)
+	var out bytes.Buffer
+	out.Grow(len(data))
+	c := newEOLConverter(&out, targetStyle, width, littleEndian)
+	_, _ = c.Write(data)
+	if err := c.finish(); err != nil {
+		return nil, err
 	}
-
-	var order interface {
-		binary.ByteOrder
-		binary.AppendByteOrder
-	} = binary.BigEndian
-	if littleEndian {
-		order = binary.LittleEndian
-	}
-	unitAt := func(i int) uint32 {
-		if width == 2 {
-			return uint32(order.Uint16(data[i:]))
-		}
-		return order.Uint32(data[i:])
-	}
-	putUnit := func(dst []byte, unit uint32) []byte {
-		if width == 2 {
-			return order.AppendUint16(dst, uint16(unit))
-		}
-		return order.AppendUint32(dst, unit)
-	}
-
-	converted := make([]byte, 0, len(data))
-	for i := 0; i < len(data); i += width {
-		unit := unitAt(i)
-		if unit == '\r' && i+width < len(data) && unitAt(i+width) == '\n' {
-			unit = '\n'
-			i += width
-		}
-		if unit == '\n' {
-			if targetStyle == LineEndingCRLF {
-				converted = putUnit(converted, '\r')
-			}
-			converted = putUnit(converted, '\n')
-			continue
-		}
-		converted = append(converted, data[i:i+width]...)
-	}
-	return converted, nil
+	return out.Bytes(), nil
 }
 
 // HandleChangeLineEndings converts line endings in a file to the specified style.
@@ -77,18 +189,34 @@ func (h *Handler) HandleChangeLineEndings(ctx context.Context, req *mcp.CallTool
 		return errorResult(err.Error()), ChangeLineEndingsOutput{}, nil
 	}
 
-	data, err := os.ReadFile(v.Path)
+	// One handle for the BOM, the counting pass and the rewrite: what was checked is what is rewritten.
+	f, head, err := openWithHead(v.Path, 4)
+	if err != nil {
+		return errorResult(fmt.Sprintf("failed to read file: %v", err)), ChangeLineEndingsOutput{}, nil
+	}
+	defer f.Close()
+	fileInfo, err := f.Stat()
 	if err != nil {
 		return errorResult(fmt.Sprintf("failed to read file: %v", err)), ChangeLineEndingsOutput{}, nil
 	}
 
-	// Detect on decoded text: UTF-16 has a 00 between CR and LF.
-	content, err := decodeContent(data, encResult)
-	if err != nil {
-		return errorResult(fmt.Sprintf("failed to decode file content: %v", err)), ChangeLineEndingsOutput{}, nil
+	// UTF-16 and UTF-32 need code units; every other registered encoding is ASCII-transparent, so its line breaks are the bytes themselves.
+	canonical, _ := encoding.Canonical(encResult.name)
+	width := codeUnitWidth(canonical)
+	bom := bomPrefix(head, canonical)
+	convert := func(w io.Writer) (*eolConverter, error) {
+		c := newEOLConverter(w, style, width, strings.HasSuffix(canonical, "-le"))
+		_, err := io.Copy(c, io.NewSectionReader(f, int64(len(bom)), max(fileInfo.Size()-int64(len(bom)), 0)))
+		return c, err
 	}
-	info := DetectLineEndings([]byte(content))
-	originalStyle := info.Style
+
+	// A first pass that writes nothing: most calls end here, and every refusal comes before a temp file exists.
+	counted, err := convert(io.Discard)
+	if err != nil {
+		return errorResult(fmt.Sprintf("failed to read file: %v", err)), ChangeLineEndingsOutput{}, nil
+	}
+	info := counted.info
+	originalStyle := determineStyle(info.CRLFCount, info.LFCount)
 
 	if originalStyle == style || originalStyle == LineEndingNone {
 		return &mcp.CallToolResult{}, ChangeLineEndingsOutput{
@@ -106,37 +234,33 @@ func (h *Handler) HandleChangeLineEndings(ctx context.Context, req *mcp.CallTool
 		linesChanged = info.LFCount
 	}
 
-	// UTF-16 and UTF-32 need code units; every other registered encoding is ASCII-transparent.
-	canonical, _ := encoding.Canonical(encResult.name)
-	width := codeUnitWidth(canonical)
 	// A rewrite at the wrong width corrupts the file: a BOM of another width, or a NUL in 8-bit text, says it would be.
-	if _, bom := splitBOM(data); bom.HasBOM && bom.Type != canonical && (width > 1 || codeUnitWidth(bom.Type) > 1) {
-		return errorResult(checkBOMConflict(bom, encResult.name).Error()), ChangeLineEndingsOutput{}, nil
+	if _, fileBOM := splitBOM(head); fileBOM.HasBOM && fileBOM.Type != canonical && (width > 1 || codeUnitWidth(fileBOM.Type) > 1) {
+		return errorResult(checkBOMConflict(fileBOM, encResult.name).Error()), ChangeLineEndingsOutput{}, nil
 	}
-	if width == 1 && bytes.IndexByte(data, 0) >= 0 {
+	if width == 1 && counted.sawNUL {
 		return errorResult(fmt.Sprintf("file has NUL bytes, so it is not %s text; pass encoding if it is UTF-16 or UTF-32 without a BOM", encResult.name)), ChangeLineEndingsOutput{}, nil
 	}
-
-	var converted []byte
-	switch width {
-	case 2, 4:
-		bom := bomPrefix(data, canonical)
-		payload, err := convertWideLineEndings(data[len(bom):], style, width, strings.HasSuffix(canonical, "-le"))
-		if err != nil {
-			return errorResult(fmt.Sprintf("failed to convert %s line endings: %v", canonical, err)), ChangeLineEndingsOutput{}, nil
-		}
-		converted = make([]byte, 0, len(bom)+len(payload))
-		converted = append(converted, bom...)
-		converted = append(converted, payload...)
-	default:
-		converted = []byte(ConvertLineEndings(string(data), style))
+	if err := counted.finish(); err != nil {
+		return errorResult(fmt.Sprintf("failed to convert %s line endings: %v", canonical, err)), ChangeLineEndingsOutput{}, nil
 	}
 
 	if r := cancelled(ctx); r != nil {
 		return r, ChangeLineEndingsOutput{}, nil
 	}
 
-	if err := rewriteFile(v.Path, converted); err != nil {
+	err = rewriteFileFrom(ctx, v.Path, func(w io.Writer) error {
+		defer f.Close() // gone before the rename over it
+		if _, err := w.Write(bom); err != nil {
+			return err
+		}
+		c, err := convert(w)
+		if err != nil {
+			return err
+		}
+		return c.finish()
+	})
+	if err != nil {
 		return errorResult(fmt.Sprintf("failed to write file: %v", err)), ChangeLineEndingsOutput{}, nil
 	}
 

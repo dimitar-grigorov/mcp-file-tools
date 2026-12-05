@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"golang.org/x/text/encoding/charmap"
@@ -495,5 +496,55 @@ func TestScoreCharset_GBK(t *testing.T) {
 				t.Errorf("scoreCharset(gbk).plausible() = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+// UTF-16 without a BOM can have samples of printable bytes only (U+4E2D is "-N") and ordinary text, with its NUL columns, between them.
+func TestDetectSampleFromFile_NULBetweenASCIISamplesIsEvidence(t *testing.T) {
+	data := bytes.Repeat([]byte("-N"), 512*1024) // 1 MB
+	middle := (len(data) - ChunkSize) / 2
+	for at := ChunkSize; at < len(data)-ChunkSize; at += 2 {
+		if at >= middle-2 && at < middle+ChunkSize+2 {
+			continue // the middle sample stays printable
+		}
+		data[at], data[at+1] = "plain text "[(at/2)%11], 0
+	}
+	result, _, err := DetectSampleFromFile(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Charset != "utf-16-le" {
+		t.Errorf("got %q at %d%%, want utf-16-le: the NUL bytes between the samples must not pass as ASCII", result.Charset, result.Confidence)
+	}
+}
+
+// A pin names an encoding for ASCII samples too; that is a default, not evidence about the text between them.
+func TestDetectSampleFromFile_APinOnASCIISamplesIsNotEvidence(t *testing.T) {
+	if err := SetDetectionCandidates([]string{"windows-1252", "windows-1251"}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = SetDetectionCandidates(nil) })
+	data := bytes.Repeat([]byte("plain ascii line of code;\r\n"), 40_000)
+	cyrillic, _ := charmap.Windows1251.NewEncoder().Bytes([]byte(strings.Repeat("// Привет, это комментарий на русском языке\r\n", 20)))
+	copy(data[200_000-200_000%27:], cyrillic)
+	result, _, err := DetectSampleFromFile(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Charset != "windows-1251" {
+		t.Errorf("got %q, want windows-1251: the Cyrillic between the samples was never looked at", result.Charset)
+	}
+}
+
+// Up to three chunks the samples are the whole file, but joined they lose a character that lies across two of them.
+func TestDetectSampleFromFile_CharacterAcrossASampleBoundary(t *testing.T) {
+	data := bytes.Repeat([]byte("a"), 2*ChunkSize)
+	copy(data[ChunkSize-1:], "я") // its two bytes are the last of one sample and the first of the next
+	result, valid, err := DetectSampleFromFile(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Charset != "utf-8" || !valid {
+		t.Errorf("got %q (valid utf-8: %v), want utf-8", result.Charset, valid)
 	}
 }

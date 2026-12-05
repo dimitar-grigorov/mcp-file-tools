@@ -5,6 +5,7 @@ package handler
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -91,7 +92,7 @@ func TestHandleGrep_UTF16EncodingAlias(t *testing.T) {
 	}
 }
 
-func TestDecodeFileContent(t *testing.T) {
+func TestOpenGrepText(t *testing.T) {
 	tests := []struct {
 		name     string
 		data     []byte
@@ -109,8 +110,21 @@ func TestDecodeFileContent(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, name := decodeFileContent(tt.data, tt.forced, "utf-8")
-			if got != tt.want {
+			path := filepath.Join(t.TempDir(), "f.txt")
+			if err := os.WriteFile(path, tt.data, 0644); err != nil {
+				t.Fatal(err)
+			}
+			f, err := os.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			br, name := openGrepText(f, int64(len(tt.data)), tt.forced, "utf-8")
+			decoded, err := io.ReadAll(br)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := string(decoded); got != tt.want {
 				t.Errorf("content = %q, want %q", got, tt.want)
 			}
 			if name != tt.wantName {

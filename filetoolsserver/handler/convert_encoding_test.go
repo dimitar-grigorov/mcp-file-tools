@@ -268,7 +268,7 @@ func TestHandleConvertEncoding_LowConfidenceNeedsConfirmation(t *testing.T) {
 	t.Run("explicit from converts", func(t *testing.T) {
 		h, path := write(t)
 		res, _, err := h.HandleConvertEncoding(ctx, nil, ConvertEncodingInput{
-			Path: path, To: "utf-8", From: "cp1251",
+			Path: path, To: "utf-8", From: "koi8-r", // a table that defines every byte of the fixture
 		})
 		if err != nil {
 			t.Fatal(err)

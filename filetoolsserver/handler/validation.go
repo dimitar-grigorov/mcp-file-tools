@@ -5,7 +5,6 @@ package handler
 
 import (
 	"context"
-	"os"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -18,15 +17,6 @@ func cancelled(ctx context.Context) *mcp.CallToolResult {
 	default:
 		return nil
 	}
-}
-
-// shouldLoadEntireFile reports whether path fits under the memory threshold, and its size; true on a stat error.
-func (h *Handler) shouldLoadEntireFile(path string) (bool, int64) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return true, 0
-	}
-	return info.Size() <= h.config.MemoryThreshold, info.Size()
 }
 
 // PathValidationResult holds the result of path validation.

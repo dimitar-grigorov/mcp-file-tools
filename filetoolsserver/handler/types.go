@@ -22,6 +22,8 @@ type ReadTextFileOutput struct {
 	StartLine          int    `json:"startLine,omitempty"`
 	EndLine            int    `json:"endLine,omitempty"`
 	Truncated          bool   `json:"truncated,omitempty"`
+	NextOffset         int    `json:"nextOffset,omitempty"` // set when the text was too large for one result: pass as offset to read on
+	Binary             bool   `json:"binary,omitempty"`     // the file is not text; content says so instead of holding it
 	DetectedEncoding   string `json:"detectedEncoding,omitempty"`
 	EncodingConfidence int    `json:"encodingConfidence,omitempty"`
 	Hint               string `json:"hint,omitempty"`
@@ -329,6 +331,8 @@ type GrepOutput struct {
 	Truncated     bool            `json:"truncated,omitempty"`
 	NextOffset    int             `json:"nextOffset,omitempty"` // pass as offset to page on
 	Hint          string          `json:"hint,omitempty"`
+	// BinaryFilesSkipped counts the files not searched because they are not text.
+	BinaryFilesSkipped int `json:"binaryFilesSkipped,omitempty"`
 }
 
 type DetectLineEndingsInput struct {

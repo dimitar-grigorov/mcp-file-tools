@@ -30,6 +30,14 @@ var (
 	ErrLineEndingStyleRequired = errkind.New(errkind.InvalidInput, `style is required for action="convert" — "lf" or "crlf"`)
 )
 
+// File content errors
+var (
+	// ErrBinaryFile is returned by the text tools for a file whose decoded head holds a NUL.
+	ErrBinaryFile = errkind.New(errkind.InvalidInput, "looks like a binary file, not text")
+
+	ErrNotRegularFile = errkind.New(errkind.Filesystem, "not a regular file")
+)
+
 // Edit operation errors
 var (
 	// Wrap to include context: fmt.Errorf("%w:\n%s", ErrEditNoMatch, oldText)

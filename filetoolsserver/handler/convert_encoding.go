@@ -4,11 +4,10 @@
 package handler
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -121,132 +120,155 @@ func (h *Handler) convertOne(path string, input ConvertEncodingInput, policy bom
 		return res
 	}
 
-	// Caller has already validated the target encoding
-	targetEnc, _ := encoding.Get(targetEncodingName)
-
-	if loadToMemory, size := h.shouldLoadEntireFile(v.Path); !loadToMemory {
-		slog.Warn("loading large file into memory", "path", path, "size", size, "threshold", h.config.MemoryThreshold)
-	}
-
 	originalMode := getFileMode(v.Path)
 
-	data, err := os.ReadFile(v.Path)
+	// One handle for detection, the BOM and every pass of the conversion.
+	f, info, err := openRegular(v.Path)
 	if err != nil {
 		res.Error = fmt.Sprintf("failed to read file: %v", err)
 		return res
 	}
+	defer f.Close()
 
-	var sourceEncodingName string
-	if input.From != "" {
-		sourceEncodingName = strings.ToLower(input.From)
-		if _, ok := encoding.Get(sourceEncodingName); !ok {
-			res.Error = fmt.Sprintf("unsupported source encoding: %s. Use list_encodings to see available encodings.", input.From)
-			return res
-		}
-	} else {
-		detection, trusted := encoding.DetectSample(data)
-		if detection.Charset == "" {
-			res.Error = "could not detect source encoding. Please specify 'from' parameter."
-			res.Error += alternativesSuffix(data, "")
-			return res
-		}
-		// A bad guess writes nonsense that then detects as valid utf-8.
-		if !trusted && !input.AllowLowConfidence {
-			res.Error = fmt.Sprintf(
-				"source encoding looks like %s but detection is only %d%% confident (needs %d%%). "+
-					"Pass from=%q to confirm it, a different encoding to override it, or allowLowConfidence=true to accept the guess.",
-				detection.Charset, detection.Confidence, encoding.MinConfidenceThreshold, detection.Charset)
-			res.Error += alternativesSuffix(data, detection.Charset)
-			return res
-		}
-		sourceEncodingName = detection.Charset
-		if _, ok := encoding.Get(sourceEncodingName); !ok {
-			res.Error = fmt.Sprintf("detected encoding %s is not supported. Please specify 'from' parameter.", sourceEncodingName)
-			res.Error += alternativesSuffix(data, sourceEncodingName)
-			return res
-		}
-	}
-	res.SourceEncoding = sourceEncodingName
-
-	// Strip any BOM before decoding — it is transport, not content
-	payload, sourceBOM := splitBOM(data)
-	if input.From != "" {
-		if err := checkBOMConflict(sourceBOM, sourceEncodingName); err != nil {
-			res.Error = err.Error()
-			return res
-		}
-	}
-
-	utf8Content, err := encoding.Decode(payload, sourceEncodingName)
-	if err != nil {
-		res.Error = fmt.Sprintf("failed to decode from %s: %v", sourceEncodingName, err)
+	sourceEncodingName, sourceBOM, errMsg := convertSource(f, info.Size(), v.Path, input)
+	if errMsg != "" {
+		res.Error = errMsg
 		return res
 	}
-
-	var targetData []byte
-	if encoding.IsUTF8(targetEncodingName) {
-		targetData = []byte(utf8Content)
-	} else {
-		encoded, err := encoding.Encode(utf8Content, targetEnc, targetEncodingName)
-		if err != nil {
-			// Surface the offending characters as data too, so a dry run over a
-			// whole tree is machine-readable and not just a wall of prose.
-			if ue, ok := errors.AsType[*encoding.UnsupportedError](err); ok {
-				res.Unsupported = ue.Runes
-				res.UnsupportedCount = ue.Total
-			}
-			res.Error = fmt.Sprintf("failed to encode to %s: %v", targetEncodingName, err)
-			return res
-		}
-		targetData = encoded
-	}
+	res.SourceEncoding = sourceEncodingName
 
 	targetBOM, err := bomBytesForPolicy(policy, targetEncodingName, sourceBOM)
 	if err != nil {
 		res.Error = err.Error()
 		return res
 	}
-	targetData = prependBOM(targetBOM, targetData)
+	hasBOM := len(targetBOM) > 0
 
-	res.HasBOM = len(targetBOM) > 0
-	if res.HasBOM {
-		res.BOMType = canonicalCharset(targetEncodingName)
+	// Strip any BOM before decoding — it is transport, not content
+	sourceBOMSize := 0
+	if sourceBOM.HasBOM {
+		sourceBOMSize = encoding.BOMSize(sourceBOM.Type)
 	}
 
-	// Nothing to do if the target bytes match what is already on disk
-	if bytes.Equal(targetData, data) {
-		res.Message = fmt.Sprintf("%s is already %s, left unchanged", path, targetEncodingName)
+	// decide runs once the stream is through: the file is rewritten only when the bytes differ.
+	decide := func(same bool) (commit bool, backupPath string, err error) {
+		res.HasBOM = hasBOM
+		if hasBOM {
+			res.BOMType = canonicalCharset(targetEncodingName)
+		}
+		// Nothing to do if the target bytes match what is already on disk
+		if same {
+			res.Message = fmt.Sprintf("%s is already %s, left unchanged", path, targetEncodingName)
+			return false, "", nil
+		}
+		if input.Backup {
+			backupPath = v.Path + ".bak"
+			// A repeat run would replace the only copy of the original with an already converted file.
+			if _, err := os.Lstat(backupPath); err == nil {
+				return false, "", fmt.Errorf("backup %s already exists and may be the only copy of the original. NOTHING was changed. The file may already be converted: read it before retrying, and move the backup aside only if it is not", backupPath)
+			}
+			res.BackupPath = backupPath
+		}
+		res.Changed = true
+		return !input.DryRun, backupPath, nil
+	}
+	// failure is what the conversion or the backup check reported; any other error is the write itself failing.
+	failure := ""
+	convert := func(w io.Writer, probe bool) (bool, string, error) {
+		same, err := convertStream(f, v.Path, sourceBOMSize, sourceEncodingName, targetEncodingName, targetBOM, w, probe)
+		if errors.Is(err, errOutputDiffers) {
+			return false, "", err
+		}
+		if err == nil {
+			var commit bool
+			var backupPath string
+			if commit, backupPath, err = decide(same); err == nil {
+				return commit, backupPath, nil
+			}
+		}
+		failure = err.Error()
+		// Surface the offending characters as data too, so a dry run over a
+		// whole tree is machine-readable and not just a wall of prose.
+		if ue, ok := errors.AsType[*encoding.UnsupportedError](err); ok {
+			res.Unsupported = ue.Runes
+			res.UnsupportedCount = ue.Total
+			failure = fmt.Sprintf("failed to encode to %s: %v", targetEncodingName, err)
+		}
+		return false, "", err
+	}
+
+	if input.DryRun {
+		_, _, err = convert(io.Discard, false)
+	} else {
+		// Compared first, up to the first byte that differs: a conversion that changes nothing needs no temp file, so no room or write access for one.
+		if _, _, err = convert(io.Discard, true); errors.Is(err, errOutputDiffers) {
+			err = atomicWriteFrom(v.Path, originalMode, func(w io.Writer) (bool, string, error) {
+				defer f.Close() // gone before the rename over it
+				return convert(w, false)
+			})
+		}
+	}
+	if err != nil {
+		res.Changed = false
+		res.BackupPath = ""
+		res.Error = failure
+		if failure == "" {
+			res.Error = fmt.Sprintf("failed to write converted file: %v", err)
+		}
 		return res
 	}
-
-	res.Changed = true
-
-	if input.Backup {
-		backupPath := v.Path + ".bak"
-		// A repeat run would replace the only copy of the original with an already converted file.
-		if _, err := os.Lstat(backupPath); err == nil {
-			res.Changed = false
-			res.Error = fmt.Sprintf("backup %s already exists and may be the only copy of the original. NOTHING was changed. The file may already be converted: read it before retrying, and move the backup aside only if it is not", backupPath)
-			return res
-		}
-		res.BackupPath = backupPath
+	if !res.Changed {
+		return res
 	}
 
 	if input.DryRun {
 		res.Message = fmt.Sprintf("Would convert %s from %s to %s", path, sourceEncodingName, targetEncodingName)
 		return res
 	}
-
-	if err := atomicWriteWithBackup(v.Path, targetData, originalMode, res.BackupPath); err != nil {
-		res.Changed = false
-		res.BackupPath = ""
-		res.Error = fmt.Sprintf("failed to write converted file: %v", err)
-		return res
-	}
-
 	res.Message = fmt.Sprintf("Successfully converted %s from %s to %s", path, sourceEncodingName, targetEncodingName)
 	if res.BackupPath != "" {
 		res.Message += fmt.Sprintf(" (backup: %s)", res.BackupPath)
 	}
 	return res
+}
+
+// convertSource names the encoding to convert from and the BOM the file carries, from its head and samples; errMsg is the refusal otherwise.
+func convertSource(f *os.File, size int64, path string, input ConvertEncodingInput) (name string, bom bomInfo, errMsg string) {
+	if input.From != "" {
+		name = strings.ToLower(input.From)
+		if _, ok := encoding.Get(name); !ok {
+			return "", bomInfo{}, fmt.Sprintf("unsupported source encoding: %s. Use list_encodings to see available encodings.", input.From)
+		}
+	} else {
+		detection, _, err := encoding.DetectSampleFromFile(f, size)
+		if err != nil {
+			return "", bomInfo{}, fmt.Sprintf("failed to read file: %v", err)
+		}
+		if detection.Charset == "" {
+			return "", bomInfo{}, "could not detect source encoding. Please specify 'from' parameter." + alternativesSuffix(path, "")
+		}
+		// A bad guess writes nonsense that then detects as valid utf-8.
+		if detection.Confidence < encoding.MinConfidenceThreshold && !input.AllowLowConfidence {
+			return "", bomInfo{}, fmt.Sprintf(
+				"source encoding looks like %s but detection is only %d%% confident (needs %d%%). "+
+					"Pass from=%q to confirm it, a different encoding to override it, or allowLowConfidence=true to accept the guess.",
+				detection.Charset, detection.Confidence, encoding.MinConfidenceThreshold, detection.Charset) +
+				alternativesSuffix(path, detection.Charset)
+		}
+		name = detection.Charset
+		if _, ok := encoding.Get(name); !ok {
+			return "", bomInfo{}, fmt.Sprintf("detected encoding %s is not supported. Please specify 'from' parameter.", name) +
+				alternativesSuffix(path, name)
+		}
+	}
+
+	head := make([]byte, 4)
+	n, _ := f.ReadAt(head, 0)
+	_, bom = splitBOM(head[:n])
+	if input.From != "" {
+		if err := checkBOMConflict(bom, name); err != nil {
+			return "", bomInfo{}, err.Error()
+		}
+	}
+	return name, bom, ""
 }

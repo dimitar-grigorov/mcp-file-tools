@@ -30,8 +30,8 @@ type LineEndingInfo struct {
 	LFCount   int // LF not preceded by CR
 }
 
-// DetectLineEndings analyzes data and returns line ending information.
-func DetectLineEndings(data []byte) LineEndingInfo {
+// DetectLineEndings analyzes data and returns line ending information; generic so text is counted without a copy.
+func DetectLineEndings[T string | []byte](data T) LineEndingInfo {
 	info := LineEndingInfo{}
 
 	for i := 0; i < len(data); i++ {

@@ -33,6 +33,10 @@ Interactive debug: `npx @modelcontextprotocol/inspector go run ./cmd/mcp-file-to
 ```bash
 # Detection accuracy on a real legacy tree. Behind a build tag, so no CI run reaches it.
 MCP_FILE_TOOLS_CORPUS=/path/to/sources go test -tags corpus ./internal/encoding/ -run Corpus -v
+
+# Large-file behaviour by hand: generates big files, runs every tool on them, prints peak heap and
+# what the model receives. Behind a build tag too. BIGFILE_MB sizes the files (default 100).
+BIGFILE_MB=8 go test -tags bigfile ./filetoolsserver/handler/ -run BigFileSim -v
 ```
 
 ## Conventions

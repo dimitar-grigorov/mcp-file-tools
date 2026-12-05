@@ -113,3 +113,14 @@ func TestFindUnsupportedTracksColumnsAfterCRLF(t *testing.T) {
 		t.Errorf("column = %d, want 2", ue.Runes[0].Column)
 	}
 }
+
+// utf-8 is a pass-through with no encoder in the registry: a failed utf-8 write is never an encoding failure.
+func TestFindUnsupportedWithoutAnEncoderFindsNothing(t *testing.T) {
+	enc, ok := Get("utf-8")
+	if !ok {
+		t.Fatal("utf-8 must be registered")
+	}
+	if bad := FindUnsupported("Привет", enc, "utf-8"); bad != nil {
+		t.Errorf("got %v", bad)
+	}
+}

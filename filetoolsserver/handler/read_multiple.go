@@ -5,9 +5,11 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"os"
+	"math"
 
+	"github.com/dimitar-grigorov/mcp-file-tools/v4/internal/encoding"
 	"github.com/dimitar-grigorov/mcp-file-tools/v4/internal/workpool"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -74,26 +76,27 @@ func (h *Handler) readSingleFile(path, requestedEncoding string) FileReadResult 
 		return result
 	}
 
-	data, err := os.ReadFile(v.Path)
+	read, err := readTextStream(v.Path, encResult, readRange{maxBytes: math.MaxInt64, sniffBinary: requestedEncoding == ""})
 	if err != nil {
+		if errors.Is(err, ErrBinaryFile) {
+			result.Error, result.ErrorCode = mapOperationError(err, "", ErrCodeIO)
+			return result
+		}
 		result.Error, result.ErrorCode = mapOperationError(
 			fmt.Errorf("failed to read file: %w", err), v.Path, ErrCodeIO)
 		return result
 	}
 
-	content, err := decodeContent(data, encResult)
-	if err != nil {
-		result.Error = fmt.Sprintf("failed to decode file content: %v", err)
-		result.ErrorCode = ErrCodeEncoding
-		return result
-	}
-
-	result.Content = content
-	result.ContentHash = contentHash(data)
+	result.Content = read.content
+	result.ContentHash = read.hash
 	if encResult.autoDetected {
 		result.DetectedEncoding = encResult.detectedEncoding
 		result.EncodingConfidence = encResult.encodingConfidence
 		result.Hint = encResult.fallbackHint
+		// As read_text_file: detection reads samples, and the bad bytes may lie between them.
+		if result.Hint == "" && encoding.IsUTF8(encResult.name) && !read.validUTF8 {
+			result.Hint = undetectedLegacyHint
+		}
 	}
 
 	return result

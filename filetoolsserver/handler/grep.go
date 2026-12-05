@@ -4,26 +4,29 @@
 package handler
 
 import (
+	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
+	"regexp/syntax"
 	"slices"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/dimitar-grigorov/mcp-file-tools/v4/internal/encoding"
 	"github.com/dimitar-grigorov/mcp-file-tools/v4/internal/filesystem"
+	"github.com/dimitar-grigorov/mcp-file-tools/v4/internal/textstream"
 	"github.com/dimitar-grigorov/mcp-file-tools/v4/internal/workpool"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 const (
 	defaultMaxMatches = 1000
-	binaryCheckSize   = 8192 // 8KB to catch files with text header but binary payload
 
 	outputModeContent = "content"
 	outputModeFiles   = "files_with_matches"
@@ -39,14 +42,43 @@ type grepOptions struct {
 	contextAfter  int
 	encoding      string
 	fallback      string // configured default, when detection decides nothing
-	maxFileSize   int64
-	perFileLimit  int // 0 = unlimited: count mode must see the whole file
+	perFileLimit  int    // 0 = unlimited: count mode must see the whole file
 }
 
 // fileHits is one file's outcome; matches is filled in content mode only.
 type fileHits struct {
-	matches []GrepMatch
-	count   int
+	matches  []GrepMatch
+	count    int
+	binary   bool           // skipped: not text
+	unopened bool           // not a file that could be opened, so not a searched one
+	context  map[int]string // by line number: the lines around the matches, one string however many matches show it
+}
+
+// before returns up to n lines that precede line, oldest first. Called for the matches a page returns, not for the ones offset skips.
+func (h fileHits) before(line, n int) []string {
+	var out []string
+	for at := line - 1; at >= 1 && len(out) < n; at-- {
+		text, ok := h.context[at]
+		if !ok {
+			break
+		}
+		out = append(out, text)
+	}
+	slices.Reverse(out)
+	return out
+}
+
+// after is before for the lines that follow.
+func (h fileHits) after(line, n int) []string {
+	var out []string
+	for at := line + 1; len(out) < n; at++ {
+		text, ok := h.context[at]
+		if !ok {
+			break
+		}
+		out = append(out, text)
+	}
+	return out
 }
 
 // HandleGrep searches for a pattern in files with encoding support.
@@ -107,7 +139,6 @@ func (h *Handler) HandleGrep(ctx context.Context, req *mcp.CallToolRequest, inpu
 		matchesOnly: input.MatchesOnly,
 		encoding:    searchEncoding,
 		fallback:    h.fallbackEncoding(),
-		maxFileSize: h.config.MemoryThreshold,
 	}
 	switch mode {
 	case outputModeContent:
@@ -264,6 +295,7 @@ func (h *Handler) searchFiles(ctx context.Context, files []string, opts grepOpti
 		return true
 	}
 
+	unopened := 0
 	stats := workpool.RunOrdered(ctx, files, workpool.Options{},
 		func(ctx context.Context, _ int, path string) fileHits {
 			if ctx.Err() != nil {
@@ -272,6 +304,12 @@ func (h *Handler) searchFiles(ctx context.Context, files []string, opts grepOpti
 			return searchSingleFile(path, opts)
 		},
 		func(_ int, hits fileHits) bool {
+			if hits.binary {
+				out.BinaryFilesSkipped++
+			}
+			if hits.unopened {
+				unopened++
+			}
 			if hits.count == 0 {
 				return true
 			}
@@ -285,7 +323,12 @@ func (h *Handler) searchFiles(ctx context.Context, files []string, opts grepOpti
 				return take(func() { out.Counts = append(out.Counts, c) })
 			}
 			for _, m := range hits.matches {
-				if !take(func() { out.Matches = append(out.Matches, m) }) {
+				admit := func() {
+					m.Before = hits.before(m.Line, opts.contextBefore)
+					m.After = hits.after(m.Line, opts.contextAfter)
+					out.Matches = append(out.Matches, m)
+				}
+				if !take(admit) {
 					return false
 				}
 			}
@@ -293,7 +336,7 @@ func (h *Handler) searchFiles(ctx context.Context, files []string, opts grepOpti
 		})
 
 	// Only the committed files were accounted for; a full page stops the rest.
-	out.FilesSearched = stats.Committed
+	out.FilesSearched = stats.Committed - unopened
 
 	// totalMatches is what the page holds: lines, or paths, or the summed counts.
 	out.TotalMatches = taken
@@ -306,155 +349,335 @@ func (h *Handler) searchFiles(ctx context.Context, files []string, opts grepOpti
 	return out
 }
 
-// searchSingleFile only counts outside content mode, building nothing to discard.
-func searchSingleFile(path string, opts grepOptions) fileHits {
-	if info, err := os.Stat(path); err == nil && info.Size() > opts.maxFileSize {
-		slog.Warn("loading large file into memory", "path", path, "size", info.Size(), "threshold", opts.maxFileSize)
-	}
-	data, err := os.ReadFile(path)
+// grepLineCap is the longest line searched whole in memory, which covers real minified files; only a line past it is searched in pieces.
+// A variable so that tests can reach the piece path without a 64 MiB line.
+var grepLineCap = 64 << 20
+
+// grepPieceOverlap is how much of a piece is left to be searched with the next one: a match starting in it is found there, whole.
+// Known limits of a line past grepLineCap: a match longer than this can be missed at a cut, matches that touch each other across a cut can come out shifted,
+// and a match that is itself not reported, because it starts on the one character of left context (^ab|b with that character an a)
+// or ends at the cut under an end anchor, hides a real shorter one inside it.
+const grepPieceOverlap = 64 << 10
+
+// maxGrepTextBytes caps a line handed back as text, before or after.
+const maxGrepTextBytes = 4096
+
+// looksAtItsEnd reports a pattern that asks what follows a match ($, \z, \b, \B): at the end of a cut piece the answer would be wrong.
+func looksAtItsEnd(re *regexp.Regexp) bool {
+	tree, err := syntax.Parse(re.String(), syntax.Perl)
 	if err != nil {
+		return true
+	}
+	var walk func(*syntax.Regexp) bool
+	walk = func(node *syntax.Regexp) bool {
+		switch node.Op {
+		case syntax.OpEndLine, syntax.OpEndText, syntax.OpWordBoundary, syntax.OpNoWordBoundary:
+			return true
+		}
+		return slices.ContainsFunc(node.Sub, walk)
+	}
+	return walk(tree)
+}
+
+// searchSingleFile streams one file; outside content mode it only counts, building nothing to discard.
+func searchSingleFile(path string, opts grepOptions) fileHits {
+	f, info, err := openRegular(path)
+	if err != nil {
+		return fileHits{unopened: true}
+	}
+	defer f.Close()
+
+	br, name := openGrepText(f, info.Size(), opts.encoding, opts.fallback)
+	// Decode first: UTF-16 text is full of NUL bytes, so classify the decoded head.
+	// The head alone decides, so every output mode and page size skips the same files.
+	head := textstream.Head(br)
+	if len(head) == 0 {
 		return fileHits{}
 	}
-	// Decode first: UTF-16 text is full of NUL bytes, so classify the decoded text.
-	content, detectedEncoding := decodeFileContent(data, opts.encoding, opts.fallback)
-	if content == "" || isBinaryText(content) {
-		return fileHits{}
+	if textstream.IsBinary(head) {
+		return fileHits{binary: true}
 	}
-	lines := splitGrepLines(content)
+	content := opts.mode == outputModeContent
+	all := content && opts.matchesOnly // every occurrence; otherwise a line is one hit
+
+	lines := textstream.NewLines(br, grepLineCap)
 	var hits fileHits
-	for lineNum, line := range lines {
-		locs := findLineMatches(opts, line)
-		if len(locs) == 0 {
-			continue
-		}
-		if opts.mode != outputModeContent {
-			// The path is all the caller needs, so carry it on a bare match.
-			if hits.count == 0 {
-				hits.matches = []GrepMatch{{Path: path}}
-			}
-			hits.count += len(locs)
-			if opts.perFileLimit > 0 && hits.count >= opts.perFileLimit {
-				break
-			}
-			continue
-		}
-		for _, loc := range locs {
-			text := line
-			if opts.matchesOnly {
-				text = line[loc[0]:loc[1]]
-			}
-			match := GrepMatch{
-				Path:     path,
-				Line:     lineNum + 1,
-				Column:   loc[0] + 1,
-				Text:     text,
-				Encoding: detectedEncoding,
-			}
-			if opts.contextBefore > 0 {
-				match.Before = getContextBefore(lines, lineNum, opts.contextBefore)
-			}
-			if opts.contextAfter > 0 {
-				match.After = getContextAfter(lines, lineNum, opts.contextAfter)
-			}
-			hits.matches = append(hits.matches, match)
-			hits.count++
-		}
-		if opts.perFileLimit > 0 && hits.count >= opts.perFileLimit {
+	before := newLineRing(opts.contextBefore)
+	afterUntil := 0 // the last line still owed to a match as trailing context
+	lineNum := 1
+	full := false
+
+	// State of a line past grepLineCap, which comes in pieces. search is carry joined to the piece; carry starts with lookbehind bytes of left context.
+	var carry, joined, lineStart []byte
+	continued := false // this piece is not the first of its line
+	base := 0          // byte offset of search[0] in the line
+	lookbehind := 0
+	endMatters := -1 // looksAtItsEnd, worked out at the first cut: 0 no, 1 yes
+	lineHit := false // outside matchesOnly a line counts once, however many pieces it comes in
+	for {
+		line, cut, err := lines.Next()
+		if err == io.EOF {
 			break
 		}
+		if err != nil {
+			return fileHits{}
+		}
+		search := line
+		if continued {
+			joined = append(append(joined[:0], carry...), line...)
+			search = joined
+		}
+
+		// Context is whole lines: a later piece of a long line is not the next line.
+		if lineNum <= afterUntil && !continued {
+			if _, kept := hits.context[lineNum]; !kept {
+				hits.context[lineNum] = clipLine(line, 0)
+			}
+		}
+		// The page is full; read on only until the last matches have their trailing context.
+		if full && lineNum >= afterUntil {
+			break
+		}
+
+		// A cut piece reports only the matches that start before its last grepPieceOverlap bytes; the next piece finds the rest whole.
+		ownTo, dropAtEnd := len(search)+1, false
+		if cut {
+			ownTo = runeStartAtOrBefore(search, max(len(search)-grepPieceOverlap, lookbehind))
+			if endMatters < 0 {
+				endMatters = 0
+				if looksAtItsEnd(opts.re) {
+					endMatters = 1
+				}
+			}
+			dropAtEnd = endMatters == 1
+		}
+		if !full && (all || !lineHit) {
+			want := 1
+			if all {
+				want = max(opts.perFileLimit-hits.count, 0)
+			}
+			locs := pieceMatches(opts.re, search, lookbehind, ownTo, dropAtEnd, want)
+			if len(locs) > 0 {
+				lineHit = true
+			}
+			switch {
+			case len(locs) == 0:
+			case !content:
+				// The path is all the caller needs, so carry it on a bare match.
+				if hits.count == 0 {
+					hits.matches = []GrepMatch{{Path: path}}
+				}
+				hits.count++
+			default:
+				if hits.context == nil {
+					hits.context = map[int]string{}
+				}
+				before.keep(hits.context)
+				// Capped so that a huge contextAfter cannot overflow the line number.
+				afterUntil = lineNum + min(max(opts.contextAfter, 0), math.MaxInt-lineNum)
+				for _, loc := range locs {
+					text := clipLine(search, loc[0])
+					// A piece is not the line: the marks also stand for what the line holds before and after it.
+					if base > 0 && !strings.HasPrefix(text, "…") {
+						text = "…" + text
+					}
+					if cut && !strings.HasSuffix(text, "…") {
+						text += "…"
+					}
+					if opts.matchesOnly {
+						text = clipLine(search[loc[0]:loc[1]], 0)
+					}
+					hits.matches = append(hits.matches, GrepMatch{
+						Path:     path,
+						Line:     lineNum,
+						Column:   base + loc[0] + 1,
+						Text:     text,
+						Encoding: name,
+					})
+					hits.count++
+				}
+			}
+			if opts.perFileLimit > 0 && hits.count >= opts.perFileLimit {
+				if !content || afterUntil <= lineNum {
+					break
+				}
+				full = true
+			}
+		}
+
+		if !cut {
+			if content {
+				if continued {
+					before.push(lineNum, lineStart)
+				} else {
+					before.push(lineNum, line)
+				}
+			}
+			lineNum++
+			continued, base, lookbehind, lineHit = false, 0, 0, false
+			continue
+		}
+		if !continued && content && opts.contextBefore > 0 {
+			lineStart = append(lineStart[:0], line[:min(len(line), maxGrepTextBytes+utf8.UTFMax)]...)
+		}
+		// The next piece starts where this one stopped reporting, with one character before it so that ^ and \b see real text.
+		from := runeStartAtOrBefore(search, ownTo-1)
+		base += from
+		lookbehind = ownTo - from
+		carry = append(carry[:0], search[from:]...)
+		continued = true
 	}
 	return hits
 }
 
-// findLineMatches returns every occurrence for matchesOnly, else the first only.
-func findLineMatches(opts grepOptions, line string) [][]int {
-	if opts.matchesOnly && opts.mode == outputModeContent {
-		return opts.re.FindAllStringIndex(line, -1)
+// runeStartAtOrBefore steps back from at to the start of the character there; on bytes that are not utf-8 it stays at at.
+func runeStartAtOrBefore(p []byte, at int) int {
+	if at <= 0 {
+		return 0
 	}
-	if loc := opts.re.FindStringIndex(line); loc != nil {
-		return [][]int{loc}
+	if at >= len(p) {
+		return len(p)
 	}
-	return nil
+	for i := at; i >= 0 && i > at-utf8.UTFMax; i-- {
+		if utf8.RuneStart(p[i]) {
+			return i
+		}
+	}
+	return at
 }
 
-// splitGrepLines splits on CRLF, lone CR and LF so no line keeps a trailing \r.
-func splitGrepLines(content string) []string {
-	if strings.ContainsRune(content, '\r') {
-		content = strings.ReplaceAll(content, "\r\n", "\n")
-		content = strings.ReplaceAll(content, "\r", "\n")
+// pieceMatches returns up to want matches, in order; want 0 means all of them.
+// A match belongs to the piece when it starts at or after lookbehind and before ownTo; one that ends at the end of the piece is dropped when dropAtEnd.
+func pieceMatches(re *regexp.Regexp, search []byte, lookbehind, ownTo int, dropAtEnd bool, want int) [][]int {
+	var locs [][]int
+	if lookbehind == 0 && want == 1 {
+		if loc := re.FindIndex(search); loc != nil {
+			locs = [][]int{loc}
+		}
+	} else {
+		n := -1
+		if want > 0 {
+			n = want + lookbehind // room for the matches inside the left context, which are not this piece's
+		}
+		locs = re.FindAllIndex(search, n)
 	}
-	return strings.Split(content, "\n")
-}
-
-// isBinaryText classifies decoded text: a NUL rune, or dense control characters.
-func isBinaryText(content string) bool {
-	if !utf8.ValidString(content) {
-		return true
-	}
-	controlCount, runeCount := 0, 0
-	for i, r := range content {
-		if i >= binaryCheckSize {
+	kept := locs[:0]
+	for _, loc := range locs {
+		if loc[0] >= ownTo || (want > 0 && len(kept) == want) {
 			break
 		}
-		runeCount++
-		if r == 0 {
-			return true
+		if loc[0] < lookbehind || (dropAtEnd && loc[1] == len(search)) {
+			continue
 		}
-		if unicode.IsControl(r) && r != '\n' && r != '\r' && r != '\t' {
-			controlCount++
-		}
+		kept = append(kept, loc)
 	}
-	return runeCount > 0 && controlCount*10 >= runeCount
+	return kept
 }
 
-// detectGrepEncoding picks the search encoding; valid UTF-8 beats a weak guess.
-func detectGrepEncoding(data []byte, fallback string) string {
-	detection, trusted := encoding.DetectSample(data)
-	if detection.Charset == "" {
-		return fallback
-	}
-	if trusted || !utf8.Valid(data) {
-		return detection.Charset
-	}
-	return fallback
+// lineRing keeps the last size lines in buffers it reuses, so leading context costs nothing on lines that never match.
+type lineRing struct {
+	size  int
+	bufs  [][]byte // grows as lines arrive, so a huge size costs nothing on a short file
+	nums  []int    // line number per buffer
+	next  int      // the oldest line once the ring is full
+	fresh int      // lines pushed since keep last ran
 }
 
-// decodeFileContent decodes file data to UTF-8, falling back the same way reads do.
-func decodeFileContent(data []byte, forcedEncoding, fallback string) (string, string) {
+func newLineRing(size int) *lineRing {
+	return &lineRing{size: size}
+}
+
+func (r *lineRing) push(num int, line []byte) {
+	if r.size <= 0 {
+		return
+	}
+	// Only the part that could be handed back is kept.
+	line = line[:min(len(line), maxGrepTextBytes+utf8.UTFMax)]
+	if len(r.bufs) < r.size {
+		r.bufs = append(r.bufs, append([]byte(nil), line...))
+		r.nums = append(r.nums, num)
+		r.fresh++
+		return
+	}
+	r.bufs[r.next] = append(r.bufs[r.next][:0], line...)
+	r.nums[r.next] = num
+	r.next = (r.next + 1) % len(r.bufs)
+	r.fresh = min(r.fresh+1, len(r.bufs))
+}
+
+// keep turns the lines pushed since it last ran into text in dst; the older ones are there already, so dense matches stay linear.
+func (r *lineRing) keep(dst map[int]string) {
+	n := len(r.bufs)
+	for k := 1; k <= r.fresh; k++ {
+		i := ((r.next-k)%n + n) % n // the newest is just before next, also while the ring is still filling and next is 0
+		if _, kept := dst[r.nums[i]]; !kept {
+			dst[r.nums[i]] = clipLine(r.bufs[i], 0)
+		}
+	}
+	r.fresh = 0
+}
+
+// clipLine returns line as text, cut to maxGrepTextBytes around byte offset at and marked with … where it was cut.
+func clipLine(line []byte, at int) string {
+	if len(line) <= maxGrepTextBytes {
+		return validText(line)
+	}
+	start := max(0, min(at-maxGrepTextBytes/4, len(line)-maxGrepTextBytes))
+	end := start + maxGrepTextBytes
+	for start < end && !utf8.RuneStart(line[start]) {
+		start++
+	}
+	for end < len(line) && end > start && !utf8.RuneStart(line[end]) {
+		end--
+	}
+	text := validText(line[start:end])
+	if start > 0 {
+		text = "…" + text
+	}
+	if end < len(line) {
+		text += "…"
+	}
+	return text
+}
+
+// validText is line as a string a JSON result can carry: a line of a file that is not utf-8 after all keeps its text, with U+FFFD for the rest.
+func validText(line []byte) string {
+	if utf8.Valid(line) {
+		return string(line)
+	}
+	return strings.ToValidUTF8(string(line), "\uFFFD")
+}
+
+// openGrepText picks the search encoding and returns f decoded, falling back the same way reads do; the BOM is dropped so it can't shift line 1 columns or break ^ anchors.
+func openGrepText(f *os.File, size int64, forcedEncoding, fallback string) (*bufio.Reader, string) {
 	if fallback == "" {
 		fallback = "utf-8"
 	}
+	name := canonicalCharset(forcedEncoding)
 	if forcedEncoding == "" {
-		return decodeWithFallback(data, detectGrepEncoding(data, fallback), fallback)
+		name = detectGrepEncoding(f, size, fallback)
 	}
-	return decodeWithFallback(data, canonicalCharset(forcedEncoding), fallback)
+	br, err := textstream.NewReader(f, name)
+	if err != nil {
+		name = fallback
+		if br, err = textstream.NewReader(f, name); err != nil {
+			br, _ = textstream.NewReader(f, "utf-8")
+		}
+	}
+	if bom, _ := br.Peek(len(contentBOM)); string(bom) == contentBOM {
+		_, _ = br.Discard(len(contentBOM))
+	}
+	return br, name
 }
 
-// decodeWithFallback decodes as name, retrying once as fallback; the BOM is dropped so it can't shift line 1 columns or break ^ anchors.
-func decodeWithFallback(data []byte, name, fallback string) (string, string) {
-	if decoded, err := encoding.Decode(data, name); err == nil {
-		content, _ := trimContentBOM(decoded)
-		return content, name
+// detectGrepEncoding picks the search encoding from the sampled bytes; valid UTF-8 beats a weak guess.
+func detectGrepEncoding(f *os.File, size int64, fallback string) string {
+	detection, sampleUTF8, err := encoding.DetectSampleFromFile(f, size)
+	if err != nil || detection.Charset == "" {
+		return fallback
 	}
-	if name == fallback || encoding.IsUTF8(fallback) {
-		content, _ := trimContentBOM(string(data))
-		return content, fallback
+	if detection.Confidence >= encoding.MinConfidenceThreshold || !sampleUTF8 {
+		return detection.Charset
 	}
-	return decodeWithFallback(data, fallback, fallback)
-}
-
-func getContextBefore(lines []string, lineIdx, count int) []string {
-	start := max(lineIdx-count, 0)
-	if start >= lineIdx {
-		return nil
-	}
-	return lines[start:lineIdx]
-}
-
-func getContextAfter(lines []string, lineIdx, count int) []string {
-	end := min(lineIdx+count+1, len(lines))
-	if lineIdx+1 >= end {
-		return nil
-	}
-	return lines[lineIdx+1 : end]
+	return fallback
 }

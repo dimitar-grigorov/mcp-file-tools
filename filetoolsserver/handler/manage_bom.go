@@ -71,12 +71,14 @@ func (h *Handler) bomDetect(path string) (*mcp.CallToolResult, ManageBomOutput, 
 
 // bomStrip removes the BOM if present, otherwise returns a no-op result.
 func (h *Handler) bomStrip(ctx context.Context, path string) (*mcp.CallToolResult, ManageBomOutput, error) {
-	data, err := os.ReadFile(path)
+	f, head, err := openWithHead(path, 4)
 	if err != nil {
 		return errorResult(fmt.Sprintf("failed to read file: %v", err)), ManageBomOutput{}, nil
 	}
 
-	result, found := encoding.DetectBOM(data)
+	defer f.Close()
+
+	result, found := encoding.DetectBOM(head)
 	if !found {
 		return &mcp.CallToolResult{}, ManageBomOutput{
 			Message: "No BOM found, nothing to strip",
@@ -86,13 +88,14 @@ func (h *Handler) bomStrip(ctx context.Context, path string) (*mcp.CallToolResul
 	}
 
 	bomSize := encoding.BOMSize(result.Charset)
-	stripped := data[bomSize:]
 
 	if r := cancelled(ctx); r != nil {
 		return r, ManageBomOutput{}, nil
 	}
 
-	if err := rewriteFile(path, stripped); err != nil {
+	// Streamed past the BOM: the change is at most four bytes, whatever the file's size.
+	err = rewriteFileFrom(ctx, path, func(w io.Writer) error { return copyOpenFileFrom(w, f, int64(bomSize)) })
+	if err != nil {
 		return errorResult(fmt.Sprintf("failed to write file: %v", err)), ManageBomOutput{}, nil
 	}
 
@@ -107,12 +110,13 @@ func (h *Handler) bomStrip(ctx context.Context, path string) (*mcp.CallToolResul
 
 // bomAdd prepends a BOM for the given encoding. Fails if a BOM already exists.
 func (h *Handler) bomAdd(ctx context.Context, path string, enc string, bomBytes []byte) (*mcp.CallToolResult, ManageBomOutput, error) {
-	data, err := os.ReadFile(path)
+	f, head, err := openWithHead(path, 4)
 	if err != nil {
 		return errorResult(fmt.Sprintf("failed to read file: %v", err)), ManageBomOutput{}, nil
 	}
+	defer f.Close()
 
-	if existingResult, found := encoding.DetectBOM(data); found {
+	if existingResult, found := encoding.DetectBOM(head); found {
 		return errorResult(fmt.Sprintf("file already has a %s BOM — strip it first if you want to change it", existingResult.Charset)), ManageBomOutput{}, nil
 	}
 
@@ -120,7 +124,13 @@ func (h *Handler) bomAdd(ctx context.Context, path string, enc string, bomBytes 
 		return r, ManageBomOutput{}, nil
 	}
 
-	if err := rewriteFile(path, prependBOM(bomBytes, data)); err != nil {
+	err = rewriteFileFrom(ctx, path, func(w io.Writer) error {
+		if _, err := w.Write(bomBytes); err != nil {
+			return err
+		}
+		return copyOpenFileFrom(w, f, 0)
+	})
+	if err != nil {
 		return errorResult(fmt.Sprintf("failed to write file: %v", err)), ManageBomOutput{}, nil
 	}
 
@@ -134,6 +144,22 @@ func (h *Handler) bomAdd(ctx context.Context, path string, enc string, bomBytes 
 }
 
 // readFileHead reads up to n bytes from the beginning of a file.
+// openWithHead opens path and reads its first n bytes from the handle the caller goes on to copy from:
+// a second open could be a different file by then, and the BOM found in one would be cut from the other.
+func openWithHead(path string, n int) (*os.File, []byte, error) {
+	f, _, err := openRegular(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	head := make([]byte, n)
+	read, err := f.ReadAt(head, 0)
+	if err != nil && err != io.EOF {
+		f.Close()
+		return nil, nil, err
+	}
+	return f, head[:read], nil
+}
+
 func readFileHead(path string, n int) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {

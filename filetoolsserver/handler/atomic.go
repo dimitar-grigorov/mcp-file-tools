@@ -4,12 +4,17 @@
 package handler
 
 import (
+	"bufio"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+
+	"github.com/dimitar-grigorov/mcp-file-tools/v4/internal/textstream"
 )
 
 const tempFileSuffixBytes = 16
@@ -19,47 +24,80 @@ func rewriteFile(path string, data []byte) error {
 	return atomicWriteFile(path, data, getFileMode(path))
 }
 
-// atomicWriteFile writes data atomically using temp file + rename.
-func atomicWriteFile(path string, data []byte, mode os.FileMode) (err error) {
-	tempPath, err := generateTempPath(path)
-	if err != nil {
-		return err
-	}
-
-	defer func() {
-		if err != nil {
-			os.Remove(tempPath)
+// rewriteFileFrom is rewriteFile for content that fill streams instead of holding.
+// Staging a large file takes a while: a call cancelled meanwhile is not committed.
+func rewriteFileFrom(ctx context.Context, path string, fill func(w io.Writer) error) error {
+	return atomicWriteFrom(path, getFileMode(path), func(w io.Writer) (bool, string, error) {
+		if err := fill(w); err != nil {
+			return false, "", err
 		}
-	}()
+		if err := ctx.Err(); err != nil {
+			return false, "", err
+		}
+		return true, "", nil
+	})
+}
 
-	if err = writeTempFile(tempPath, data, mode); err != nil {
+// copyOpenFileFrom copies f into w starting at offset and closes it, before the caller renames over its path.
+// The handle is the one the caller inspected, so what it saw is what is copied.
+func copyOpenFileFrom(w io.Writer, f *os.File, offset int64) error {
+	defer f.Close()
+	if _, err := f.Seek(offset, io.SeekStart); err != nil {
 		return err
 	}
+	_, err := io.Copy(w, f)
+	return err
+}
 
-	if err = os.Rename(tempPath, path); err != nil {
-		return fmt.Errorf("failed to rename temp file: %w", err)
-	}
-
-	syncParentDir(path)
-	return nil
+// atomicWriteFile writes data atomically using temp file + rename.
+func atomicWriteFile(path string, data []byte, mode os.FileMode) error {
+	return atomicWriteWithBackup(path, data, mode, "")
 }
 
 // atomicWriteWithBackup writes data atomically, staging the backup as a copy so
 // the target is never absent and the previous backup lives until the new one lands.
-func atomicWriteWithBackup(path string, data []byte, mode os.FileMode, backupPath string) (err error) {
+func atomicWriteWithBackup(path string, data []byte, mode os.FileMode, backupPath string) error {
+	return atomicWriteFrom(path, mode, func(w io.Writer) (bool, string, error) {
+		if _, err := w.Write(data); err != nil {
+			return false, "", fmt.Errorf("failed to write temp file: %w", err)
+		}
+		return true, backupPath, nil
+	})
+}
+
+// atomicWriteFrom streams fill's output into a temp file beside path and renames it over path, so the new content never has to sit in memory.
+// fill returns commit=false to leave path untouched, and may name a backup to stage as a copy first. Its error comes back unwrapped.
+func atomicWriteFrom(path string, mode os.FileMode, fill func(w io.Writer) (commit bool, backupPath string, err error)) (err error) {
 	tempPath, err := generateTempPath(path)
 	if err != nil {
 		return err
 	}
-
+	f, err := os.OpenFile(tempPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode)
+	if err != nil {
+		return fmt.Errorf("failed to write temp file: %w", err)
+	}
+	committed := false
 	defer func() {
-		if err != nil {
+		if !committed {
+			f.Close()
 			os.Remove(tempPath)
 		}
 	}()
 
-	if err = writeTempFile(tempPath, data, mode); err != nil {
+	w := bufio.NewWriterSize(f, textstream.BufferSize)
+	commit, backupPath, err := fill(w)
+	if err != nil || !commit {
 		return err
+	}
+	// Flushed to disk before the rename, so a crash never leaves a short file under the real name.
+	if err = w.Flush(); err == nil {
+		err = f.Sync()
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return fmt.Errorf("failed to write temp file: %w", err)
 	}
 
 	if backupPath != "" {
@@ -72,6 +110,7 @@ func atomicWriteWithBackup(path string, data []byte, mode os.FileMode, backupPat
 	if err = os.Rename(tempPath, path); err != nil {
 		return fmt.Errorf("failed to rename temp file: %w", err)
 	}
+	committed = true
 
 	syncParentDir(path)
 	return nil
@@ -84,25 +123,6 @@ func backupCopy(path, backupPath string) error {
 		return err
 	}
 	return copyFile(path, backupPath, info.Mode().Perm(), info.ModTime())
-}
-
-// writeTempFile writes data and flushes it to disk before returning.
-func writeTempFile(path string, data []byte, mode os.FileMode) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode)
-	if err != nil {
-		return fmt.Errorf("failed to write temp file: %w", err)
-	}
-
-	if _, err = f.Write(data); err == nil {
-		err = f.Sync()
-	}
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return fmt.Errorf("failed to write temp file: %w", err)
-	}
-	return nil
 }
 
 // syncParentDir persists the entry a rename just created. Best effort: the rename already succeeded.

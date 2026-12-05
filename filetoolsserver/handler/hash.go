@@ -54,18 +54,7 @@ func hashesMatch(expected, actual string) bool {
 	return strings.HasPrefix(expected, actual)
 }
 
-// checkExpectedHash compares expectedHash against the bytes in hand; an empty one means the caller opted out.
-func checkExpectedHash(expected string, data []byte, path string) error {
-	if expected == "" {
-		return nil
-	}
-	if err := validateExpectedHash(expected); err != nil {
-		return err
-	}
-	return compareHash(expected, contentHash(data), path)
-}
-
-// checkExpectedHashOfFile is checkExpectedHash for a file not already read into memory.
+// checkExpectedHashOfFile compares expectedHash against the file, streamed; an empty one means the caller opted out.
 func checkExpectedHashOfFile(expected, path string) error {
 	if expected == "" {
 		return nil

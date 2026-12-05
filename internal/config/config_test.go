@@ -10,16 +10,11 @@ import (
 
 func TestLoad_Defaults(t *testing.T) {
 	t.Setenv(EnvDefaultEncoding, "")
-	t.Setenv(EnvMemoryThreshold, "")
 
 	cfg := Load()
 
 	if cfg.DefaultEncoding != DefaultEncoding {
 		t.Errorf("expected default encoding %q, got %q", DefaultEncoding, cfg.DefaultEncoding)
-	}
-
-	if cfg.MemoryThreshold != DefaultMaxSize {
-		t.Errorf("expected default memory threshold %d, got %d", DefaultMaxSize, cfg.MemoryThreshold)
 	}
 
 	if cfg.DefaultEncodingFromEnv {
@@ -55,38 +50,6 @@ func TestLoad_InvalidEncoding(t *testing.T) {
 	// A rejected value did not set the default, so it does not count as a choice.
 	if cfg.DefaultEncodingFromEnv {
 		t.Error("expected DefaultEncodingFromEnv false when the env value was rejected")
-	}
-}
-
-func TestLoad_CustomMemoryThreshold(t *testing.T) {
-	t.Setenv(EnvMemoryThreshold, "134217728") // 128MB
-
-	cfg := Load()
-
-	if cfg.MemoryThreshold != 134217728 {
-		t.Errorf("expected memory threshold 134217728, got %d", cfg.MemoryThreshold)
-	}
-}
-
-func TestLoad_InvalidMemoryThreshold(t *testing.T) {
-	t.Setenv(EnvMemoryThreshold, "not-a-number")
-
-	cfg := Load()
-
-	// Should fall back to default when invalid
-	if cfg.MemoryThreshold != DefaultMaxSize {
-		t.Errorf("expected fallback to %d for invalid threshold, got %d", DefaultMaxSize, cfg.MemoryThreshold)
-	}
-}
-
-func TestLoad_NegativeMemoryThreshold(t *testing.T) {
-	t.Setenv(EnvMemoryThreshold, "-1000")
-
-	cfg := Load()
-
-	// Should fall back to default when negative
-	if cfg.MemoryThreshold != DefaultMaxSize {
-		t.Errorf("expected fallback to %d for negative threshold, got %d", DefaultMaxSize, cfg.MemoryThreshold)
 	}
 }
 

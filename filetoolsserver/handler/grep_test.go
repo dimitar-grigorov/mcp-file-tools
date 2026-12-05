@@ -505,7 +505,7 @@ func TestHandleGrep_UsesConfiguredDefaultEncoding(t *testing.T) {
 	}
 
 	h := NewHandler([]string{dir}, WithConfig(&config.Config{
-		DefaultEncoding: "cp1251", MemoryThreshold: 1 << 26,
+		DefaultEncoding: "cp1251",
 	}))
 	_, out, err := h.HandleGrep(context.Background(), nil, GrepInput{
 		Pattern: "Здравей", Paths: []string{path},

@@ -280,10 +280,89 @@ func bestCyrillicTable(data []byte) (string, plausibility) {
 	return name, best
 }
 
-// DetectSample samples start, middle and end and says whether to trust it. TODO: unexport once grep and convert stream.
+// DetectSample samples start, middle and end and says whether to trust it. Tests only: grep and convert use DetectSampleFromFile.
 func DetectSample(data []byte) (DetectionResult, bool) {
 	result := detectSampleFromData(data)
 	return result, result.Confidence >= MinConfidenceThreshold
+}
+
+// DetectForUse is the detection every tool goes by before it reads or writes a file, so that they agree on it.
+func DetectForUse(path string) (DetectionResult, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return DetectionResult{}, fmt.Errorf("failed to open file: %w", err)
+	}
+	defer file.Close()
+	stat, err := file.Stat()
+	if err != nil {
+		return DetectionResult{}, fmt.Errorf("failed to stat file: %w", err)
+	}
+	result, _, err := DetectSampleFromFile(file, stat.Size())
+	return result, err
+}
+
+// DetectSampleFromFile is DetectForUse for an open file. It reads the samples, and when they hold nothing but ASCII it reads the whole
+// file in chunks instead: ASCII fits every encoding here, so such samples say nothing about the text between them.
+// validUTF8 is of the bytes it looked at.
+func DetectSampleFromFile(r io.ReaderAt, size int64) (result DetectionResult, validUTF8 bool, err error) {
+	// Up to three chunks the samples would be the whole file, so it is read as it is: joined samples lose a character that lies across two of them.
+	if size <= 3*ChunkSize {
+		data := make([]byte, size)
+		n, err := r.ReadAt(data, 0)
+		if err != nil && err != io.EOF {
+			return DetectionResult{}, false, fmt.Errorf("failed to read file: %w", err)
+		}
+		data = data[:n]
+		return Detect(data), utf8.Valid(data), nil
+	}
+	samples, err := readDetectionSamples(r, size)
+	if err != nil {
+		return DetectionResult{}, false, err
+	}
+	result = decideFromSamples(samples, size)
+	sampled := joinDetectionSamples(samples)
+	if !samplesDecide(result, sampled) {
+		// Most such files are ASCII all through: then the samples' verdict stands, and no detector has to run over the file.
+		plain, err := plainASCII(r, size)
+		if err != nil {
+			return DetectionResult{}, false, err
+		}
+		if plain {
+			return result, true, nil
+		}
+		return detectChunked(r, size)
+	}
+	return result, utf8.Valid(sampled), nil
+}
+
+// plainASCII reports a file with no byte that is evidence of an encoding anywhere in it.
+func plainASCII(r io.ReaderAt, size int64) (bool, error) {
+	chunk := make([]byte, ChunkSize)
+	for offset := int64(0); offset < size; {
+		n, err := r.ReadAt(chunk, offset)
+		if err != nil && err != io.EOF {
+			return false, fmt.Errorf("failed to read chunk at %d: %w", offset, err)
+		}
+		if n == 0 {
+			break
+		}
+		if slices.ContainsFunc(chunk[:n], isEvidence) {
+			return false, nil
+		}
+		offset += int64(n)
+	}
+	return true, nil
+}
+
+// isEvidence reports a byte that plain ASCII text does not hold: one outside ASCII, ESC, which the ISO-2022 encodings switch
+// character sets with, or NUL, which UTF-16 text is full of.
+func isEvidence(b byte) bool {
+	return b >= utf8.RuneSelf || b == 0x1B || b == 0
+}
+
+// samplesDecide reports evidence in the samples: a BOM or such a byte. The verdict itself is none: a pin names an encoding for ASCII too.
+func samplesDecide(result DetectionResult, sampled []byte) bool {
+	return result.HasBOM || slices.ContainsFunc(sampled, isEvidence)
 }
 
 func detectSampleFromData(data []byte) DetectionResult {
@@ -418,12 +497,18 @@ func readDetectionSamples(r io.ReaderAt, size int64) ([]byteSample, error) {
 }
 
 func detectChunkedFromReader(r io.ReaderAt, size int64) (DetectionResult, error) {
+	result, _, err := detectChunked(r, size)
+	return result, err
+}
+
+// detectChunked also says whether the file is valid UTF-8, which the one pass sees anyway.
+func detectChunked(r io.ReaderAt, size int64) (DetectionResult, bool, error) {
 	if size <= int64(ChunkSize) {
 		data := make([]byte, size)
 		if _, err := r.ReadAt(data, 0); err != nil && err != io.EOF {
-			return DetectionResult{}, fmt.Errorf("failed to read file: %w", err)
+			return DetectionResult{}, false, fmt.Errorf("failed to read file: %w", err)
 		}
-		return Detect(data), nil
+		return Detect(data), utf8.Valid(data), nil
 	}
 
 	head := make([]byte, 4) // longest BOM is UTF-32's
@@ -432,9 +517,9 @@ func detectChunkedFromReader(r io.ReaderAt, size int64) (DetectionResult, error)
 	scan := &chunkScan{r: r, size: size}
 	result := decideVerdict(head[:n], scan.utf16, scan.vote)
 	if scan.err != nil {
-		return DetectionResult{}, scan.err
+		return DetectionResult{}, false, scan.err
 	}
-	return result, nil
+	return result, !scan.invalidUTF8, nil
 }
 
 // chunkResult is one chunk's verdict and the bytes standing behind it.
@@ -442,16 +527,18 @@ type chunkResult struct {
 	charset    string
 	confidence int
 	weight     int
+	plain      bool // no byte that is evidence of an encoding
 }
 
 // chunkScan walks the file once, feeding the UTF-16 analyzers and collecting a verdict per chunk. It runs on the ladder's first question, so a BOM means it never runs at all.
 type chunkScan struct {
-	r       io.ReaderAt
-	size    int64
-	done    bool
-	err     error
-	le, be  utf16Evidence
-	results []chunkResult
+	r           io.ReaderAt
+	size        int64
+	done        bool
+	err         error
+	le, be      utf16Evidence
+	invalidUTF8 bool
+	results     []chunkResult
 }
 
 // run reads the file once; every later call is free.
@@ -484,12 +571,14 @@ func (s *chunkScan) run() {
 		whole := utf8Whole(data, false, offset+int64(n) < s.size)
 		carry = append([]byte(nil), data[len(whole):]...)
 		data = whole
+		s.invalidUTF8 = s.invalidUTF8 || !utf8.Valid(data)
 		if detected := detectLegacy(data); detected.Charset != "" {
 			// The detector can pass on plain ASCII, and the UTF-8 fallback must not make that evidence.
 			if detected.Charset == "utf-8" && !slices.ContainsFunc(data, func(b byte) bool { return b >= utf8.RuneSelf }) {
 				detected.Charset = ASCII
 			}
-			s.results = append(s.results, chunkResult{charset: detected.Charset, confidence: detected.Confidence, weight: n})
+			// A pin names an encoding for an ASCII chunk too; that is its default, not evidence.
+			s.results = append(s.results, chunkResult{charset: detected.Charset, confidence: detected.Confidence, weight: n, plain: !slices.ContainsFunc(data, isEvidence)})
 		}
 		offset += int64(n)
 	}
@@ -531,11 +620,11 @@ func (s *chunkScan) vote() DetectionResult {
 	return DetectionResult{Charset: best, Confidence: confidence[best] / bestWeight}
 }
 
-// withEvidence drops the chunks that were plain ASCII, which reads the same under every encoding here.
+// withEvidence drops the chunks that were plain ASCII, which reads the same under every encoding here, whatever name they got.
 func withEvidence(results []chunkResult) []chunkResult {
 	evidence := make([]chunkResult, 0, len(results))
 	for _, result := range results {
-		if result.charset != ASCII {
+		if result.charset != ASCII && !result.plain {
 			evidence = append(evidence, result)
 		}
 	}

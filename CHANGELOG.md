@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Shorter server instructions: the allowed-directories hint, which the error already carries, and the bug-report link are gone.
 - **Security:** Windows paths naming an NTFS alternate data stream (`a.txt:Zone.Identifier`, `a.txt::$DATA`) are refused, so `delete_file` can no longer strip Mark-of-the-Web.
 - Error results no longer carry an empty `structuredContent` (go-sdk 1.9.0), which read as a real `fileSizeBytes: 0` or `isFile: false`.
+- **Files are streamed, not loaded whole.** A two-line read of a 100 MB file took up to 460 MB, now 2 MB; grep, `convert_encoding`, `manage_bom` and `manage_line_endings` likewise. `edit_file` holds twice the text instead of up to eight times the file.
+- **Behaviour change:** a whole read of a file over 64 MB returns the first 100 KB with `truncated` and `nextOffset`. No tool refuses a file for its size; `MCP_MEMORY_THRESHOLD` is gone.
+- **Behaviour change:** binary files are not text: `read_text_file` answers `binary: true`, `edit_file` refuses, grep counts them in `binaryFilesSkipped`.
+- **Behaviour change:** `convert_encoding` refuses bytes invalid in the source encoding instead of writing U+FFFD.
+- **Behaviour change:** grep cuts a returned line to 4096 bytes around the match.
+- Every tool detects the encoding the same way, and reads the whole file when the samples are plain ASCII.
+
 ## [4.6.3] - 2026-11-23
 
 - **Security:** built with Go 1.27.4 (GO-2026-6859).

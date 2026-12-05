@@ -29,6 +29,8 @@ type Handler struct {
 
 	explicitDirs bool // baseline was user-configured, not derived from the working directory
 
+	wholeReadLimit int64 // file size above which a whole read returns its first part; a field so tests can lower it
+
 	utf8NoticeOnce sync.Once // TODO(2027-01): remove with the utf-8 default transition notice
 	plainUTF8Seen  sync.Map  // path -> struct{}, for the built-in-tooling hint
 	plainUTF8Count atomic.Int64
@@ -98,9 +100,10 @@ func NewHandler(allowedDirs []string, opts ...Option) *Handler {
 	baseDirs := normalizeAllowedDirs(allowedDirs)
 
 	h := &Handler{
-		config:      config.Load(),
-		baseDirs:    baseDirs,
-		allowedDirs: append([]string(nil), baseDirs...),
+		config:         config.Load(),
+		wholeReadLimit: wholeReadLimit,
+		baseDirs:       baseDirs,
+		allowedDirs:    append([]string(nil), baseDirs...),
 	}
 
 	for _, opt := range opts {

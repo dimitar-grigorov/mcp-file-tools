@@ -109,7 +109,7 @@ func TestWriteFile_PreservesLineEndings(t *testing.T) {
 }
 
 func TestWriteFile_NewFileUsesConfiguredDefault(t *testing.T) {
-	cfg := &config.Config{DefaultEncoding: "utf-8", MemoryThreshold: 1 << 26, DefaultLineEndings: "crlf"}
+	cfg := &config.Config{DefaultEncoding: "utf-8", DefaultLineEndings: "crlf"}
 	got := writeAndRead(t, "", WriteFileInput{Content: "a\nb\n"}, cfg)
 	if want := "a\r\nb\r\n"; got != want {
 		t.Errorf("got %q, want %q", got, want)
@@ -118,7 +118,7 @@ func TestWriteFile_NewFileUsesConfiguredDefault(t *testing.T) {
 
 // An existing file still wins over the configured default.
 func TestWriteFile_ExistingFileBeatsConfiguredDefault(t *testing.T) {
-	cfg := &config.Config{DefaultEncoding: "utf-8", MemoryThreshold: 1 << 26, DefaultLineEndings: "crlf"}
+	cfg := &config.Config{DefaultEncoding: "utf-8", DefaultLineEndings: "crlf"}
 	got := writeAndRead(t, "a\nb\n", WriteFileInput{Content: "a\nb\n"}, cfg)
 	if want := "a\nb\n"; got != want {
 		t.Errorf("got %q, want %q", got, want)

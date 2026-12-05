@@ -4,7 +4,9 @@
 package handler
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -12,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dimitar-grigorov/mcp-file-tools/v4/internal/encoding"
+	"github.com/dimitar-grigorov/mcp-file-tools/v4/internal/textstream"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -21,60 +24,57 @@ func (h *Handler) HandleReadTextFile(ctx context.Context, req *mcp.CallToolReque
 		return v.Result, ReadTextFileOutput{}, nil
 	}
 
-	fileInfo, err := os.Stat(v.Path)
-	if err != nil {
-		return errorResult(fmt.Sprintf("failed to stat file: %v", err)), ReadTextFileOutput{}, nil
-	}
-	fileSizeBytes := fileInfo.Size()
-
-	if loadToMemory, size := h.shouldLoadEntireFile(v.Path); !loadToMemory {
-		slog.Warn("loading large file into memory", "path", input.Path, "size", size, "threshold", h.config.MemoryThreshold)
-	}
-
 	encResult, err := h.resolveEncoding(input.Encoding, v.Path)
 	if err != nil {
 		return errorResult(err.Error()), ReadTextFileOutput{}, nil
 	}
 
-	data, err := os.ReadFile(v.Path)
+	rng := readRange{
+		offset:      input.Offset,
+		limit:       input.Limit,
+		paged:       input.Offset != nil || input.Limit != nil,
+		lineNumbers: input.LineNumbers,
+		maxBytes:    h.wholeReadLimit,
+		sniffBinary: input.Encoding == "",
+	}
+	if input.MaxCharacters != nil && *input.MaxCharacters > 0 {
+		rng.maxCharacters = *input.MaxCharacters
+	}
+	read, err := readTextStream(v.Path, encResult, rng)
 	if err != nil {
+		// Not an error: the model asked what is in the file, and "a binary" is the answer.
+		if errors.Is(err, ErrBinaryFile) {
+			return &mcp.CallToolResult{}, binaryReadOutput(v.Path, encResult), nil
+		}
 		return errorResult(fmt.Sprintf("failed to read file: %v", err)), ReadTextFileOutput{}, nil
 	}
-
-	content, err := decodeContent(data, encResult)
-	if err != nil {
-		return errorResult(fmt.Sprintf("failed to decode file content: %v", err)), ReadTextFileOutput{}, nil
-	}
-
-	totalLines := countLines(content)
-	// Off the decoded text, before paging slices it: UTF-16 has a 00 between CR and LF.
-	lineEndings := DetectLineEndings([]byte(content))
-
-	var startLine, endLine int
-	if input.Offset != nil || input.Limit != nil {
-		content, startLine, endLine = applyOffsetLimit(content, input.Offset, input.Limit)
-	} else {
-		startLine = 1
-		endLine = totalLines
-	}
-
-	if input.LineNumbers {
-		content = addLineNumbers(content, startLine)
-	}
+	content, totalLines, fileSizeBytes := read.content, read.totalLines, read.size
+	startLine, endLine, lineEndings := read.startLine, read.endLine, read.lineEndings
 
 	// maxCharacters counts runes, not bytes, and cuts on a rune boundary.
 	truncated := false
-	if input.MaxCharacters != nil && *input.MaxCharacters > 0 && utf8.RuneCountInString(content) > *input.MaxCharacters {
+	nextOffset := 0
+	if read.firstPart {
+		truncated, nextOffset = true, endLine+1
+		if read.cutInLine {
+			content += fmt.Sprintf("\n\n[TRUNCATED inside line %d, which is longer than %d bytes. File has %d lines, %d bytes. Continue with offset=%d, or search the line with grep_text_files.]",
+				endLine, firstPartBytes, totalLines, fileSizeBytes, nextOffset)
+		} else {
+			content += fmt.Sprintf("\n[TRUNCATED after line %d: the text is too large for one result. File has %d lines, %d bytes. Continue with offset=%d and a limit.]",
+				endLine, totalLines, fileSizeBytes, nextOffset)
+		}
+	}
+	if rng.maxCharacters > 0 && utf8.RuneCountInString(content) > rng.maxCharacters {
 		runeCount := 0
 		byteIdx := 0
-		for byteIdx < len(content) && runeCount < *input.MaxCharacters {
+		for byteIdx < len(content) && runeCount < rng.maxCharacters {
 			_, size := utf8.DecodeRuneInString(content[byteIdx:])
 			byteIdx += size
 			runeCount++
 		}
 		content = content[:byteIdx]
 		content += fmt.Sprintf("\n\n[TRUNCATED at %d characters. File has %d lines, %d bytes. Use offset/limit for specific ranges.]",
-			*input.MaxCharacters, totalLines, fileSizeBytes)
+			rng.maxCharacters, totalLines, fileSizeBytes)
 		truncated = true
 	}
 
@@ -85,7 +85,8 @@ func (h *Handler) HandleReadTextFile(ctx context.Context, req *mcp.CallToolReque
 		StartLine:     startLine,
 		EndLine:       endLine,
 		Truncated:     truncated,
-		ContentHash:   contentHash(data),
+		NextOffset:    nextOffset,
+		ContentHash:   read.hash,
 	}
 	if encResult.autoDetected {
 		output.DetectedEncoding = encResult.detectedEncoding
@@ -98,94 +99,48 @@ func (h *Handler) HandleReadTextFile(ctx context.Context, req *mcp.CallToolReque
 			lineEndings.CRLFCount, lineEndings.LFCount))
 	}
 	// Never on a fallback: the file is utf-8 only because detection gave up, and the hint would send the model to tools that cannot read it.
-	if !encResult.fromFallback {
-		// Off the bytes already in hand, rather than reopening the file for its first four.
-		_, bom := splitBOM(data)
-		if hint := h.plainUTF8HintFor(v.Path, encResult.name, bom.HasBOM); hint != "" {
+	if !encResult.fromFallback && read.validUTF8 {
+		if hint := h.plainUTF8HintFor(v.Path, encResult.name, read.bom.HasBOM); hint != "" {
 			hints = append(hints, hint)
 		}
 	}
 	if encResult.fallbackHint != "" {
 		hints = append(hints, encResult.fallbackHint)
-	} else if encResult.fromFallback && encoding.IsUTF8(encResult.name) && !utf8.Valid(data) {
+	} else if encResult.autoDetected && encoding.IsUTF8(encResult.name) && !read.validUTF8 {
+		// Also when detection was sure: it reads samples, and the bad bytes may lie between them.
 		hints = append(hints, undetectedLegacyHint)
+	}
+	// Only a large text held whole is measured: the text, and the two copies the SDK makes to send it.
+	if held := int64(len(read.content)); held >= largeFileFrom {
+		if warning := measureMemory("read_text_file", input.Path, fileSizeBytes, uint64(held)*3, "in memory").warning(); warning != "" {
+			hints = append(hints, warning)
+		}
+	} else if fileSizeBytes >= largeFileFrom {
+		slog.Info("large file operation", "operation", "read_text_file", "path", input.Path, "size", fileSizeBytes, "how", "streamed", "returnedBytes", held)
 	}
 	output.Hint = strings.Join(hints, " ")
 
 	return &mcp.CallToolResult{}, output, nil
 }
 
-// countLines counts lines; a trailing terminator doesn't open a new line, and a lone \r isn't a break.
-func countLines(content string) int {
-	if content == "" {
-		return 0
+// binaryReadOutput answers a read of a binary file: what it is, and how to decode it anyway.
+func binaryReadOutput(path string, enc encodingResult) ReadTextFileOutput {
+	out := ReadTextFileOutput{Binary: true}
+	if info, err := os.Stat(path); err == nil {
+		out.FileSizeBytes = info.Size()
 	}
-	n := strings.Count(content, "\n")
-	if !strings.HasSuffix(content, "\n") {
-		n++
-	}
-	return n
-}
-
-// lineStarts returns the byte offset where each line begins.
-func lineStarts(content string) []int {
-	if content == "" {
-		return nil
-	}
-	starts := make([]int, 0, countLines(content))
-	starts = append(starts, 0)
-	for i := 0; i < len(content); i++ {
-		if content[i] == '\n' && i+1 < len(content) {
-			starts = append(starts, i+1)
+	where := ""
+	if head, err := readFileHead(path, textstream.SniffSize); err == nil {
+		if at := bytes.IndexByte(head, 0); at >= 0 {
+			where = fmt.Sprintf(", first NUL byte at offset %d", at)
 		}
 	}
-	return starts
-}
-
-// addLineNumbers prefixes "N<tab>", numbering from start so paged reads show
-// absolute line numbers. A trailing newline gets none.
-func addLineNumbers(content string, start int) string {
-	if content == "" {
-		return content
+	out.Content = fmt.Sprintf("[Binary file, not text: %d bytes%s. Nothing was decoded. "+
+		"If it is UTF-16 or UTF-32 text without a BOM, read it again with encoding set (utf-16-le, utf-16-be, utf-32-le, utf-32-be); "+
+		"any explicit encoding forces decoding.]", out.FileSizeBytes, where)
+	if enc.autoDetected {
+		out.DetectedEncoding = enc.detectedEncoding
+		out.EncodingConfidence = enc.encodingConfidence
 	}
-	var b strings.Builder
-	b.Grow(len(content) + len(content)/16)
-	num := start
-	for _, line := range strings.SplitAfter(content, "\n") {
-		if line == "" { // after a trailing newline
-			break
-		}
-		fmt.Fprintf(&b, "%d\t%s", num, line)
-		num++
-	}
-	return b.String()
-}
-
-// applyOffsetLimit returns lines [offset, offset+limit) sliced from content (line endings preserved); offset is 1-indexed, negatives ignored.
-func applyOffsetLimit(content string, offset, limit *int) (string, int, int) {
-	starts := lineStarts(content)
-	totalLines := len(starts)
-	if totalLines == 0 {
-		return "", 1, 0
-	}
-
-	startIdx := 0
-	if offset != nil && *offset > 1 {
-		startIdx = *offset - 1
-		if startIdx >= totalLines {
-			return "", totalLines + 1, totalLines // past the end
-		}
-	}
-
-	endIdx := totalLines
-	if limit != nil && *limit > 0 && startIdx+*limit < endIdx {
-		endIdx = startIdx + *limit
-	}
-
-	// End at the next line's start, or at EOF for the last line (keeps its terminator).
-	end := len(content)
-	if endIdx < totalLines {
-		end = starts[endIdx]
-	}
-	return content[starts[startIdx]:end], startIdx + 1, endIdx
+	return out
 }

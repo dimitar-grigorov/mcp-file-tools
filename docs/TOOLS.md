@@ -95,6 +95,26 @@ no BOM is better handled by the agent's own built-in tools.
 
 `totalLines` counts newline-terminated lines: a trailing newline does not add an empty final line, and an empty file is `0`. (Matches `manage_line_endings`.)
 
+The file is streamed, so a read with `offset`/`limit` or `maxCharacters` costs the text it
+returns, whatever the file's size. No read fails for size. A file larger than 64 MB read
+without `offset`/`limit` comes back as its first part, about 100 KB of whole lines:
+`truncated` is true, `nextOffset` is the line to continue from, `totalLines` covers the whole file and the content ends with a
+`[TRUNCATED after line N … Continue with offset=N+1 and a limit.]` marker. A page of such a
+file that is itself larger than 64 MB of text is cut the same way. When a result has
+`nextOffset`, continue from it, not from `offset` + `limit`. Smaller files come back
+whole.
+
+A binary file is answered, not decoded: when auto-detection is in charge and the first 8 KB
+hold a NUL character, the result has `binary: true` and a one-line `content` with the size,
+the offset of the first NUL byte and how to read it anyway. Any explicit `encoding` forces
+decoding; UTF-16 or UTF-32 text without a BOM that detection did not recognise needs one.
+
+Auto-detection reads samples from the start, middle and end of the file. Samples that hold
+only ASCII decide nothing, so then the whole file is read in 128 KB chunks before an
+encoding is chosen: one more streamed pass for a large pure-ASCII file. Every tool that
+picks an encoding detects this way, so they agree on one file. When a file detected as
+utf-8 turns out to hold other bytes between the samples, the `hint` says to retry with an explicit encoding.
+
 ### read_multiple_files
 
 Read multiple files concurrently with encoding support. Individual file failures don't stop the operation.
@@ -133,6 +153,9 @@ Read multiple files concurrently with encoding support. Individual file failures
 
 Each result carries `contentHash` as `read_text_file` does, and `detectedEncoding` with
 `encodingConfidence` when `encoding` was omitted.
+
+A binary file fails in its own result. Files come back whole at any size; use
+`read_text_file` with `offset`/`limit` for a large one.
 
 ### write_file
 
@@ -215,6 +238,13 @@ Make replacements or apply a unified diff to one text file. Returns a unified di
   changed outside the requested edit
 - Atomic write (temp file + rename)
 - Fails on read-only files by default (set `forceWritable: true` only when user explicitly requests it)
+- Refuses a binary file: a NUL character in the first 8 KB as decoded. UTF-16 or UTF-32 text
+  without a BOM is edited by passing its `encoding`
+- No size limit. The edit holds the decoded text and the edited result (about twice the file,
+  four times for a single-byte Cyrillic one),
+  and the diff covers only the lines around the change. If even the text and its
+  edited copy do not fit in the free memory, the call fails with "out of memory" and changes
+  nothing; when memory is merely tight, the edit goes ahead and the result says so
 
 #### Several matches
 
@@ -499,6 +529,17 @@ rather than matching everything, and an invalid regex is reported by name.
 `filesSearched` counts the files actually read: a full page stops the search, so
 a truncated result reports fewer than it collected.
 
+Files are streamed, so size does not matter and no file is too large to search. A binary
+file is skipped after its first 8 KB (a NUL character, invalid utf-8 or dense control
+characters once decoded) and counted in `binaryFilesSkipped`; anything that is not a regular
+file is skipped too. A line longer than 4096 bytes comes back as a window around the
+match, marked with `…` where it was cut, in `text`, `before` and `after` alike; `column`
+is still the position in the whole line. A line of up to 64 MiB is searched whole,
+which covers minified files. Only a longer one is searched in 64 MiB pieces that overlap by
+64 KiB: `^`, `$` and `\b` do not fire at a cut, but a match longer than 64 KiB can be missed
+there and matches touching each other across a cut can come out shifted or be missed. It still counts as
+one line, for `line`, context and counts alike.
+
 An `encoding` the registry does not know does not fail the search — each file's
 encoding is detected instead, and the response carries a `hint` saying so.
 `list_encodings` prints the accepted names.
@@ -575,7 +616,8 @@ Detect the encoding of a file with confidence percentage. Useful for diagnosing 
 - `mode` (optional): Detection mode
   - `sample` (default): Read begin/middle/end samples - fast, good for most files
   - `chunked`: Read all chunks with weighted averaging - thorough but slower
-  - `full`: Read entire file - most accurate but uses more memory
+  - `full`: Read entire file - most accurate but holds the whole file in memory; `chunked`
+    reads every byte without holding it
 
 **Example:**
 ```json
@@ -639,6 +681,10 @@ recoverable. The error names the best guess.
 A narrowing conversion (e.g. `utf-8` → `cp1251`) fails outright if the content contains
 characters the target encoding lacks, rather than writing corrupted text — and the error
 names those characters with their line and column, so you can decide what to do about them.
+Bytes that are not valid in the source encoding stop the conversion the same way, with the
+line and column of the first: they would otherwise be written as U+FFFD and lost. A wrong
+`from` is the usual cause.
+The file is converted as a stream through a temp file, so its size does not matter.
 
 **Example** (auto-detected source, with a backup):
 ```json

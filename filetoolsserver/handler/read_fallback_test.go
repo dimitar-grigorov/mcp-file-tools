@@ -43,7 +43,7 @@ func TestResolveEncoding_InconclusiveUsesConfiguredDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cyrillic := &config.Config{DefaultEncoding: "cp1251", MemoryThreshold: 1 << 26}
+	cyrillic := &config.Config{DefaultEncoding: "cp1251"}
 	h := NewHandler([]string{dir}, WithConfig(cyrillic))
 
 	got, err := h.resolveEncoding("", path)
@@ -65,7 +65,7 @@ func TestResolveEncoding_DefaultConfigStillFallsBackToUTF8(t *testing.T) {
 	}
 
 	h := NewHandler([]string{dir}, WithConfig(&config.Config{
-		DefaultEncoding: config.DefaultEncoding, MemoryThreshold: 1 << 26,
+		DefaultEncoding: config.DefaultEncoding,
 	}))
 
 	got, err := h.resolveEncoding("", path)
@@ -90,7 +90,7 @@ func TestReadTextFile_DetectedUTF8BeatsCyrillicDefault(t *testing.T) {
 	}
 
 	h := NewHandler([]string{dir}, WithConfig(&config.Config{
-		DefaultEncoding: "cp1251", MemoryThreshold: 1 << 26,
+		DefaultEncoding: "cp1251",
 	}))
 
 	res, out, err := h.HandleReadTextFile(context.Background(), nil, ReadTextFileInput{Path: path})

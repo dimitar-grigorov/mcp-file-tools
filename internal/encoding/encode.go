@@ -83,9 +83,18 @@ func Encode(content string, enc encoding.Encoding, charset string) ([]byte, erro
 	return nil, err
 }
 
+// FindUnsupported is for a caller that encoded as a stream and only knows that it failed.
+func FindUnsupported(content string, enc encoding.Encoding, charset string) *UnsupportedError {
+	return findUnsupported(content, enc, charset)
+}
+
 // findUnsupported reports what charset cannot represent, nil if it covers content.
 // Tests one rune at a time, so call it only after an encode has failed.
 func findUnsupported(content string, enc encoding.Encoding, charset string) *UnsupportedError {
+	// utf-8 is a pass-through with no encoder: it covers everything.
+	if enc == nil {
+		return nil
+	}
 	encoder := enc.NewEncoder()
 	res := &UnsupportedError{Charset: charset}
 

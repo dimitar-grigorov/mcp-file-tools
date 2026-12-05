@@ -63,11 +63,17 @@ func TestReadTextFile_LineNumbersOffByDefault(t *testing.T) {
 	}
 }
 
-func TestAddLineNumbers_NoTrailingNewline(t *testing.T) {
-	if got := addLineNumbers("a\nb", 1); got != "1\ta\n2\tb" {
-		t.Errorf("got %q", got)
+func TestReadLineNumbers_NoTrailingNewline(t *testing.T) {
+	dir := t.TempDir()
+	h := NewHandler([]string{dir})
+	f := filepath.Join(dir, "a.txt")
+	os.WriteFile(f, []byte("a\nb"), 0644)
+
+	_, out, err := h.HandleReadTextFile(context.Background(), nil, ReadTextFileInput{Path: f, LineNumbers: true})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got := addLineNumbers("", 5); got != "" {
-		t.Errorf("got %q for empty content", got)
+	if out.Content != "1\ta\n2\tb" {
+		t.Errorf("got %q", out.Content)
 	}
 }

@@ -68,7 +68,7 @@ func (h *Handler) resolveWriteEncoding(inputEncoding string, filePath string) (s
 	fileExists := false
 	if _, err := os.Stat(filePath); err == nil {
 		fileExists = true
-		detected, err := encoding.DetectFromFile(filePath, "sample")
+		detected, err := encoding.DetectForUse(filePath)
 		if err == nil && detected.Conclusive() {
 			slog.Debug("preserving existing file encoding", "path", filePath, "encoding", detected.Charset, "confidence", detected.Confidence)
 			return detected.Charset, encodingFromExisting, nil
@@ -82,23 +82,7 @@ func (h *Handler) resolveWriteEncoding(inputEncoding string, filePath string) (s
 	return h.fallbackEncoding(), encodingFromDefault, nil
 }
 
-// resolveEncodingFromData returns encoding from loaded data: explicit > auto-detect.
-func (h *Handler) resolveEncodingFromData(inputEncoding string, data []byte, filePath string) (string, error) {
-	if inputEncoding != "" {
-		return validateEncodingName(inputEncoding)
-	}
-
-	detected := encoding.Detect(data)
-	if detected.Conclusive() {
-		slog.Debug("auto-detected encoding from data", "path", filePath, "encoding", detected.Charset, "confidence", detected.Confidence)
-		return detected.Charset, nil
-	}
-
-	slog.Debug("encoding detection inconclusive, using configured default", "path", filePath, "detected", detected.Charset, "confidence", detected.Confidence, "default", h.fallbackEncoding())
-	return h.fallbackEncoding(), nil
-}
-
-// resolveEncoding returns explicit encoding or auto-detects based on file size.
+// resolveEncoding returns the explicit encoding or auto-detects from the file's samples.
 func (h *Handler) resolveEncoding(inputEncoding string, filePath string) (encodingResult, error) {
 	result := encodingResult{}
 
@@ -112,17 +96,14 @@ func (h *Handler) resolveEncoding(inputEncoding string, filePath string) (encodi
 		return result, nil
 	}
 
-	// Sample a file too large to hold in memory; read the rest in full.
-	detectionMode := "full"
-	if loadToMemory, _ := h.shouldLoadEntireFile(filePath); !loadToMemory {
-		detectionMode = "sample"
-	}
+	// The same detection write_file and edit_file go by, so the tools agree on one file. The mode below only ranks the alternatives named in a hint.
+	const detectionMode = "sample"
 
 	// Inconclusive detection uses the configured default, as writes already do.
 	fallback := h.fallbackEncoding()
 
 	result.autoDetected = true
-	detection, err := encoding.DetectFromFile(filePath, detectionMode)
+	detection, err := encoding.DetectForUse(filePath)
 	if err != nil {
 		result.setFallback(fallback, "detection failed, using "+fallback)
 		return result, nil
@@ -176,8 +157,8 @@ func (h *Handler) resolveEncoding(inputEncoding string, filePath string) (encodi
 const undetectedLegacyHint = "Not utf-8 and the encoding was not detected; retry with an explicit encoding (shift_jis, gbk, windows-1251...)."
 
 // mixesEncodings: new utf-8 text would land in a file that is not utf-8.
-func mixesEncodings(name string, original []byte, oldText, newText string) bool {
-	return encoding.IsUTF8(name) && !utf8.Valid(original) && validMultibyte(newText) > validMultibyte(oldText)
+func mixesEncodings(name string, originalValidUTF8 bool, oldText, newText string) bool {
+	return encoding.IsUTF8(name) && !originalValidUTF8 && validMultibyte(newText) > validMultibyte(oldText)
 }
 
 // validMultibyte counts valid non-ASCII runes; raw legacy bytes don't count.
@@ -208,8 +189,8 @@ func alternativeEncodings(filePath string, mode string, exclude string) string {
 }
 
 // alternativesSuffix appends the same list to an error, so a refusal says what to try.
-func alternativesSuffix(data []byte, exclude string) string {
-	alternatives := encoding.FormatCandidates(encoding.Alternatives(encoding.CandidatesFromSample(data), exclude))
+func alternativesSuffix(path string, exclude string) string {
+	alternatives := alternativeEncodings(path, "sample", exclude)
 	if alternatives == "" {
 		return ""
 	}
@@ -220,13 +201,8 @@ func alternativesSuffix(data []byte, exclude string) string {
 func (r *encodingResult) setFallback(name, note string) {
 	r.name = name
 	r.fromFallback = true
-	r.encoder, _ = encoding.Get(name) // nil for utf-8, which decodeContent expects
+	r.encoder, _ = encoding.Get(name) // nil for utf-8, which is read as it is
 	if note != "" {
 		r.detectedEncoding = note
 	}
-}
-
-// decodeContent decodes file data to UTF-8 using the resolved encoding.
-func decodeContent(data []byte, encResult encodingResult) (string, error) {
-	return encoding.Decode(data, encResult.name)
 }

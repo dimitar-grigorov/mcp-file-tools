@@ -82,5 +82,5 @@ func fileLineEndings(path, encodingName string) (LineEndingInfo, bool) {
 	if err != nil {
 		return LineEndingInfo{}, false // undecodable: leave content alone
 	}
-	return DetectLineEndings([]byte(text)), true
+	return DetectLineEndings(text), true
 }

@@ -7,7 +7,6 @@ package config
 import (
 	"log/slog"
 	"os"
-	"strconv"
 	"strings"
 
 	"github.com/dimitar-grigorov/mcp-file-tools/v4/internal/encoding"
@@ -16,13 +15,11 @@ import (
 const (
 	// Environment variable names
 	EnvDefaultEncoding     = "MCP_DEFAULT_ENCODING"
-	EnvMemoryThreshold     = "MCP_MEMORY_THRESHOLD"
 	EnvDefaultLineEnding   = "MCP_DEFAULT_LINE_ENDINGS"
 	EnvDetectionCandidates = "MCP_DETECTION_CANDIDATES"
 
 	// Default values
 	DefaultEncoding = "utf-8"
-	DefaultMaxSize  = int64(64 * 1024 * 1024) // 64MB - files smaller than this are loaded into memory
 )
 
 // Config holds server configuration loaded from environment variables.
@@ -32,9 +29,6 @@ type Config struct {
 
 	// DefaultEncodingFromEnv reports whether MCP_DEFAULT_ENCODING set DefaultEncoding.
 	DefaultEncodingFromEnv bool
-
-	// MemoryThreshold: files below load fully, above stream; also picks full vs sample detection.
-	MemoryThreshold int64
 
 	// DefaultLineEndings ("crlf"/"lf") is the write fallback; empty writes content unchanged.
 	DefaultLineEndings string
@@ -47,7 +41,6 @@ type Config struct {
 func Load() *Config {
 	cfg := &Config{
 		DefaultEncoding: DefaultEncoding,
-		MemoryThreshold: DefaultMaxSize,
 	}
 
 	if enc := os.Getenv(EnvDefaultEncoding); enc != "" {
@@ -70,12 +63,6 @@ func Load() *Config {
 	}
 
 	cfg.DetectionCandidates = parseDetectionCandidates(os.Getenv(EnvDetectionCandidates))
-
-	if sizeStr := os.Getenv(EnvMemoryThreshold); sizeStr != "" {
-		if size, err := strconv.ParseInt(sizeStr, 10, 64); err == nil && size > 0 {
-			cfg.MemoryThreshold = size
-		}
-	}
 
 	return cfg
 }
