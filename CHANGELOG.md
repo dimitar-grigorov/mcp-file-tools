@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Behaviour change:** `convert_encoding` refuses bytes invalid in the source encoding instead of writing U+FFFD.
 - **Behaviour change:** grep cuts a returned line to 4096 bytes around the match.
 - Every tool detects the encoding the same way, and reads the whole file when the samples are plain ASCII.
+- `check_for_updates` lists what changed since your version in `changes`, read from `CHANGELOG.md` of the new release. A failed update check is now honoured for 30 minutes instead of retried on every call.
 
 ## [4.6.3] - 2026-11-23
 

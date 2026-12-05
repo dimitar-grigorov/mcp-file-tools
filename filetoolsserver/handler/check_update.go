@@ -22,6 +22,7 @@ type CheckUpdateOutput struct {
 	CurrentVersion string `json:"currentVersion"`
 	LatestVersion  string `json:"latestVersion"`
 	UpdateMessage  string `json:"updateMessage,omitempty"`
+	Changes        string `json:"changes,omitempty"`
 	InstallMethod  string `json:"installMethod"`
 }
 
@@ -31,6 +32,10 @@ func (h *Handler) NewCheckUpdateHandler(version string) mcp.ToolHandlerFor[Check
 		h.updateNotice.Store(&noticeDelivered) // this result tells it
 		env := h.installEnv(req.Session)
 		msg := updater.Check(ctx, version, input.Force, env)
+		changes := ""
+		if msg != "" {
+			changes = updater.Changes(ctx, version)
+		}
 		latest := updater.CachedLatestVersion()
 		if latest == "" {
 			latest = version
@@ -40,6 +45,7 @@ func (h *Handler) NewCheckUpdateHandler(version string) mcp.ToolHandlerFor[Check
 			CurrentVersion: version,
 			LatestVersion:  latest,
 			UpdateMessage:  msg,
+			Changes:        changes,
 			InstallMethod:  string(env.Method),
 		}, nil
 	}
@@ -69,7 +75,8 @@ func (h *Handler) checkForUpdates(session *mcp.ServerSession, version string) {
 	defer cancel()
 
 	if msg := updater.Check(ctx, version, false, h.installEnv(session)); msg != "" {
-		h.setUpdateNotice(msg)
+		// The changelog is fetched by check_for_updates only, so this notice does not wait on it.
+		h.setUpdateNotice(msg + "\ncheck_for_updates lists what changed since " + version + ".")
 	}
 }
 

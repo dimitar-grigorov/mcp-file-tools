@@ -857,7 +857,9 @@ result. `MCP_NO_UPDATE_CHECK=1` disables both.
 
 Returns `currentVersion`, `latestVersion`, `installMethod` (`plugin` when the Claude Code
 plugin launcher started the server, otherwise `manual`), and `updateMessage` when an update
-exists — with the update steps that apply to that install and client.
+exists — with the update steps that apply to that install and client. `changes` then holds the
+`CHANGELOG.md` sections after the running version, newest first, cut at about 4 KB with a link
+to the full changelog; it is left out when the changelog cannot be fetched.
 
 ## Supported Encodings
 

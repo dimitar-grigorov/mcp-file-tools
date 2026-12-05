@@ -227,6 +227,8 @@ iwr "https://github.com/dimitar-grigorov/mcp-file-tools/releases/latest/download
     -OutFile "$env:LOCALAPPDATA\Programs\mcp-file-tools\mcp-file-tools.exe"
 ```
 
+The check asks `api.github.com` for the latest release, at most every 30 minutes; when an
+update exists it also reads that release's `CHANGELOG.md` from `raw.githubusercontent.com`.
 To disable update checks, set the environment variable `MCP_NO_UPDATE_CHECK=1`.
 
 ### Verify & Uninstall
