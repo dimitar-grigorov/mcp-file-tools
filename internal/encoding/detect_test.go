@@ -5,6 +5,7 @@ package encoding
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -509,7 +510,7 @@ func TestDetectSampleFromFile_NULBetweenASCIISamplesIsEvidence(t *testing.T) {
 		}
 		data[at], data[at+1] = "plain text "[(at/2)%11], 0
 	}
-	result, _, err := DetectSampleFromFile(bytes.NewReader(data), int64(len(data)))
+	result, _, err := DetectSampleFromFile(context.Background(), bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -527,7 +528,7 @@ func TestDetectSampleFromFile_APinOnASCIISamplesIsNotEvidence(t *testing.T) {
 	data := bytes.Repeat([]byte("plain ascii line of code;\r\n"), 40_000)
 	cyrillic, _ := charmap.Windows1251.NewEncoder().Bytes([]byte(strings.Repeat("// Привет, это комментарий на русском языке\r\n", 20)))
 	copy(data[200_000-200_000%27:], cyrillic)
-	result, _, err := DetectSampleFromFile(bytes.NewReader(data), int64(len(data)))
+	result, _, err := DetectSampleFromFile(context.Background(), bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -540,7 +541,7 @@ func TestDetectSampleFromFile_APinOnASCIISamplesIsNotEvidence(t *testing.T) {
 func TestDetectSampleFromFile_CharacterAcrossASampleBoundary(t *testing.T) {
 	data := bytes.Repeat([]byte("a"), 2*ChunkSize)
 	copy(data[ChunkSize-1:], "я") // its two bytes are the last of one sample and the first of the next
-	result, valid, err := DetectSampleFromFile(bytes.NewReader(data), int64(len(data)))
+	result, valid, err := DetectSampleFromFile(context.Background(), bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -30,7 +30,7 @@ func (h *Handler) HandleWriteFile(ctx context.Context, req *mcp.CallToolRequest,
 	}
 
 	// Resolve encoding: explicit > preserve existing > configured default
-	encodingName, encodingFrom, err := h.resolveWriteEncoding(input.Encoding, v.Path)
+	encodingName, encodingFrom, err := h.resolveWriteEncoding(ctx, input.Encoding, v.Path)
 	if err != nil {
 		return errorResult(err.Error()), WriteFileOutput{}, nil
 	}

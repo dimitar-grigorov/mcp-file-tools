@@ -22,9 +22,10 @@ func (h *Handler) HandleManageLineEndings(ctx context.Context, req *mcp.CallTool
 			return res, ManageLineEndingsOutput{}, err
 		}
 		return res, ManageLineEndingsOutput{
-			Style:             out.Style,
-			TotalLines:        out.TotalLines,
-			InconsistentLines: out.InconsistentLines,
+			Style:                    out.Style,
+			TotalLines:               out.TotalLines,
+			InconsistentLines:        out.InconsistentLines,
+			InconsistentLinesOmitted: out.InconsistentLinesOmitted,
 		}, nil
 
 	case "convert":

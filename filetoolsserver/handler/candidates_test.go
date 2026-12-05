@@ -90,7 +90,7 @@ func TestReadHintNamesAlternatives(t *testing.T) {
 
 	for _, c := range cases {
 		path := writeSample(t, dir, c.name+".txt", c.data)
-		encResult, err := h.resolveEncoding("", path)
+		encResult, err := h.resolveEncoding(context.Background(), "", path)
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
@@ -107,7 +107,7 @@ func TestReadHintQuietWhenSettled(t *testing.T) {
 	h := NewHandler([]string{dir})
 	path := writeSample(t, dir, "cp1251.pas", cp1251Sample)
 
-	encResult, err := h.resolveEncoding("", path)
+	encResult, err := h.resolveEncoding(context.Background(), "", path)
 	if err != nil {
 		t.Fatal(err)
 	}

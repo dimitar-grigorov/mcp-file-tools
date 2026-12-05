@@ -4,6 +4,7 @@
 package handler
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"os"
@@ -56,7 +57,7 @@ const (
 )
 
 // resolveWriteEncoding returns encoding for writes: explicit > existing file > config default.
-func (h *Handler) resolveWriteEncoding(inputEncoding string, filePath string) (string, encodingSource, error) {
+func (h *Handler) resolveWriteEncoding(ctx context.Context, inputEncoding string, filePath string) (string, encodingSource, error) {
 	if inputEncoding != "" {
 		name, err := validateEncodingName(inputEncoding)
 		if err != nil {
@@ -68,7 +69,11 @@ func (h *Handler) resolveWriteEncoding(inputEncoding string, filePath string) (s
 	fileExists := false
 	if _, err := os.Stat(filePath); err == nil {
 		fileExists = true
-		detected, err := encoding.DetectForUse(filePath)
+		detected, err := encoding.DetectForUse(ctx, filePath)
+		// A cancelled detection is no verdict: writing with the default instead could change the file's encoding.
+		if ctx.Err() != nil {
+			return "", 0, ctx.Err()
+		}
 		if err == nil && detected.Conclusive() {
 			slog.Debug("preserving existing file encoding", "path", filePath, "encoding", detected.Charset, "confidence", detected.Confidence)
 			return detected.Charset, encodingFromExisting, nil
@@ -83,7 +88,7 @@ func (h *Handler) resolveWriteEncoding(inputEncoding string, filePath string) (s
 }
 
 // resolveEncoding returns the explicit encoding or auto-detects from the file's samples.
-func (h *Handler) resolveEncoding(inputEncoding string, filePath string) (encodingResult, error) {
+func (h *Handler) resolveEncoding(ctx context.Context, inputEncoding string, filePath string) (encodingResult, error) {
 	result := encodingResult{}
 
 	if inputEncoding != "" {
@@ -103,7 +108,10 @@ func (h *Handler) resolveEncoding(inputEncoding string, filePath string) (encodi
 	fallback := h.fallbackEncoding()
 
 	result.autoDetected = true
-	detection, err := encoding.DetectForUse(filePath)
+	detection, err := encoding.DetectForUse(ctx, filePath)
+	if ctx.Err() != nil {
+		return result, ctx.Err()
+	}
 	if err != nil {
 		result.setFallback(fallback, "detection failed, using "+fallback)
 		return result, nil

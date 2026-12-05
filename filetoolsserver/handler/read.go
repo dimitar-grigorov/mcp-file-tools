@@ -24,7 +24,7 @@ func (h *Handler) HandleReadTextFile(ctx context.Context, req *mcp.CallToolReque
 		return v.Result, ReadTextFileOutput{}, nil
 	}
 
-	encResult, err := h.resolveEncoding(input.Encoding, v.Path)
+	encResult, err := h.resolveEncoding(ctx, input.Encoding, v.Path)
 	if err != nil {
 		return errorResult(err.Error()), ReadTextFileOutput{}, nil
 	}

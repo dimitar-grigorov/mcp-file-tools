@@ -17,12 +17,12 @@ func (h *Handler) HandleDetectEncoding(ctx context.Context, req *mcp.CallToolReq
 		return v.Result, DetectEncodingOutput{}, nil
 	}
 
-	mode := input.Mode
-	if mode == "" {
-		mode = "sample"
+	// With no mode asked for, the answer is what the other tools will decode the file with.
+	detect := func() (encoding.DetectionResult, error) { return encoding.DetectForUse(ctx, v.Path) }
+	if input.Mode != "" {
+		detect = func() (encoding.DetectionResult, error) { return encoding.DetectFromFile(v.Path, input.Mode) }
 	}
-
-	result, err := encoding.DetectFromFile(v.Path, mode)
+	result, err := detect()
 	if err != nil {
 		return errorResult(err.Error()), DetectEncodingOutput{}, nil
 	}
@@ -30,7 +30,7 @@ func (h *Handler) HandleDetectEncoding(ctx context.Context, req *mcp.CallToolReq
 	if result.Charset == "" {
 		// No verdict is exactly when a caller needs somewhere to go next, so the refusal carries the ranking.
 		message := "could not detect encoding."
-		if alternatives := alternativeEncodings(v.Path, mode, ""); alternatives != "" {
+		if alternatives := encoding.FormatCandidates(detectionCandidates(ctx, v.Path, input.Mode)); alternatives != "" {
 			message += " Other candidates: " + alternatives + "."
 		}
 		return errorResult(message), DetectEncodingOutput{}, nil
@@ -42,7 +42,7 @@ func (h *Handler) HandleDetectEncoding(ctx context.Context, req *mcp.CallToolReq
 		HasBOM:     result.HasBOM,
 	}
 	if inDoubt(result) {
-		output.Candidates = rankedCandidates(v.Path, mode, result.Charset)
+		output.Candidates = rankedCandidates(detectionCandidates(ctx, v.Path, input.Mode), result.Charset)
 	}
 
 	return &mcp.CallToolResult{}, output, nil
@@ -61,10 +61,19 @@ func inDoubt(result encoding.DetectionResult) bool {
 	return !supported
 }
 
+// detectionCandidates ranks over the bytes the detection in that mode decided on; no mode is the detection the other tools use.
+func detectionCandidates(ctx context.Context, path, mode string) []encoding.Candidate {
+	if mode == "" {
+		ranked, _ := encoding.CandidatesForUse(ctx, path)
+		return ranked
+	}
+	ranked, _ := encoding.CandidatesFromFile(path, mode)
+	return ranked
+}
+
 // rankedCandidates is nil when the detector's one answer is the one reported.
-func rankedCandidates(path string, mode string, detected string) []EncodingCandidate {
-	ranked, err := encoding.CandidatesFromFile(path, mode)
-	if err != nil {
+func rankedCandidates(ranked []encoding.Candidate, detected string) []EncodingCandidate {
+	if ranked == nil {
 		return nil
 	}
 	if len(ranked) == 1 && encoding.SameCharset(ranked[0].Charset, detected) {

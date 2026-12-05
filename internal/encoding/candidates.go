@@ -4,9 +4,11 @@
 package encoding
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/wlynxg/chardet"
@@ -86,6 +88,54 @@ func CandidatesFromFile(path string, mode string) ([]Candidate, error) {
 	samples, err := readDetectionSamples(file, size)
 	if err != nil {
 		return nil, err
+	}
+	return candidates(joinDetectionSamples(samples)), nil
+}
+
+// CandidatesForUse ranks over the bytes DetectForUse decided on: the samples, or, when those hold only ASCII, the first chunks of the
+// file that hold anything else, as many as the samples would be.
+func CandidatesForUse(ctx context.Context, path string) ([]Candidate, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("failed to open file: %w", err)
+	}
+	defer file.Close()
+	stat, err := file.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("failed to stat file: %w", err)
+	}
+	size := stat.Size()
+	if size <= 3*ChunkSize {
+		data := make([]byte, size)
+		n, err := file.ReadAt(data, 0)
+		if err != nil && err != io.EOF {
+			return nil, fmt.Errorf("failed to read file: %w", err)
+		}
+		return candidates(data[:n]), nil
+	}
+	samples, err := readDetectionSamples(file, size)
+	if err != nil {
+		return nil, err
+	}
+	if head, _ := DetectBOM(samples[0].data); head.HasBOM || slices.ContainsFunc(joinDetectionSamples(samples), isEvidence) {
+		return candidates(joinDetectionSamples(samples)), nil
+	}
+	var evidence []byteSample
+	for offset := int64(0); offset < size && len(evidence) < 3; offset += int64(ChunkSize) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		chunk := make([]byte, ChunkSize)
+		n, err := file.ReadAt(chunk, offset)
+		if err != nil && err != io.EOF {
+			return nil, fmt.Errorf("failed to read chunk at %d: %w", offset, err)
+		}
+		if slices.ContainsFunc(chunk[:n], isEvidence) {
+			evidence = append(evidence, byteSample{data: chunk[:n], offset: offset})
+		}
+	}
+	if len(evidence) > 0 {
+		samples = evidence
 	}
 	return candidates(joinDetectionSamples(samples)), nil
 }

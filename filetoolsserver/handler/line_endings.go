@@ -23,6 +23,9 @@ const (
 	LineEndingNone  = "none"
 )
 
+// maxInconsistentLines is how many minority-style lines a detect lists; the rest are counted, so a huge mixed file costs no memory.
+const maxInconsistentLines = 1000
+
 // LineEndingInfo holds detected line ending information.
 type LineEndingInfo struct {
 	Style     string // "crlf", "lf", "mixed", or "none"
@@ -88,7 +91,7 @@ func (h *Handler) HandleDetectLineEndings(ctx context.Context, req *mcp.CallTool
 		return v.Result, DetectLineEndingsOutput{}, nil
 	}
 
-	encResult, err := h.resolveEncoding(input.Encoding, v.Path)
+	encResult, err := h.resolveEncoding(ctx, input.Encoding, v.Path)
 	if err != nil {
 		return errorResult(err.Error()), DetectLineEndingsOutput{}, nil
 	}
@@ -105,11 +108,9 @@ func (h *Handler) HandleDetectLineEndings(ctx context.Context, req *mcp.CallTool
 		src = transform.NewReader(f, encResult.encoder.NewDecoder())
 	}
 
-	type lineEnding struct {
-		lineNum int
-		isCRLF  bool
-	}
-	var lineEndings []lineEnding
+	// Which style is the minority is known only at the end, so the first lines of each are kept and the rest counted.
+	var crlfLines, lfLines []int
+	crlfCount, lfCount := 0, 0
 
 	br := bufio.NewReader(src)
 	lineNum := 1
@@ -129,37 +130,31 @@ func (h *Handler) HandleDetectLineEndings(ctx context.Context, req *mcp.CallTool
 		lastWasNewline = (b == '\n')
 
 		if b == '\n' {
-			lineEndings = append(lineEndings, lineEnding{lineNum: lineNum, isCRLF: prevWasCR})
+			if prevWasCR {
+				if crlfCount++; len(crlfLines) < maxInconsistentLines {
+					crlfLines = append(crlfLines, lineNum)
+				}
+			} else if lfCount++; len(lfLines) < maxInconsistentLines {
+				lfLines = append(lfLines, lineNum)
+			}
 			lineNum++
 		}
 		prevWasCR = (b == '\r')
 	}
 
-	crlfCount := 0
-	lfCount := 0
-	for _, le := range lineEndings {
-		if le.isCRLF {
-			crlfCount++
-		} else {
-			lfCount++
-		}
-	}
-
 	style := determineStyle(crlfCount, lfCount)
 	var inconsistentLines []int
-
+	omitted := 0
 	if style == LineEndingMixed {
-		dominantIsCRLF := crlfCount >= lfCount
-		for _, le := range lineEndings {
-			if le.isCRLF != dominantIsCRLF {
-				inconsistentLines = append(inconsistentLines, le.lineNum)
-			}
+		inconsistentLines, omitted = lfLines, lfCount-len(lfLines)
+		if crlfCount < lfCount {
+			inconsistentLines, omitted = crlfLines, crlfCount-len(crlfLines)
 		}
 	}
 
 	// Total lines: a trailing terminator does not open a new line, and an empty file
 	// has none. Matches read_text_file's countLines so both tools agree.
-	totalLines := len(lineEndings)
+	totalLines := crlfCount + lfCount
 	if sawAny && !lastWasNewline {
 		totalLines++ // last line has no terminator
 	}
@@ -170,8 +165,9 @@ func (h *Handler) HandleDetectLineEndings(ctx context.Context, req *mcp.CallTool
 	}
 
 	return &mcp.CallToolResult{}, DetectLineEndingsOutput{
-		Style:             style,
-		TotalLines:        totalLines,
-		InconsistentLines: inconsistentLines,
+		Style:                    style,
+		TotalLines:               totalLines,
+		InconsistentLines:        inconsistentLines,
+		InconsistentLinesOmitted: omitted,
 	}, nil
 }

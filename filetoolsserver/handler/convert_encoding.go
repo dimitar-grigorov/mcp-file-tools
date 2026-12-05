@@ -57,7 +57,7 @@ func (h *Handler) HandleConvertEncoding(ctx context.Context, req *mcp.CallToolRe
 		if r := cancelled(ctx); r != nil {
 			return r, ConvertEncodingOutput{}, nil
 		}
-		results = append(results, h.convertOne(p, input, policy, targetEncodingName))
+		results = append(results, h.convertOne(ctx, p, input, policy, targetEncodingName))
 		progress.step(ctx, i+1, filepath.Base(p))
 	}
 
@@ -111,7 +111,7 @@ func (h *Handler) HandleConvertEncoding(ctx context.Context, req *mcp.CallToolRe
 }
 
 // convertOne reports a failure in the result's Error field rather than aborting, so a batch can report every file.
-func (h *Handler) convertOne(path string, input ConvertEncodingInput, policy bomPolicy, targetEncodingName string) ConvertFileResult {
+func (h *Handler) convertOne(ctx context.Context, path string, input ConvertEncodingInput, policy bomPolicy, targetEncodingName string) ConvertFileResult {
 	res := ConvertFileResult{Path: path}
 
 	v := h.ValidatePath(path)
@@ -130,7 +130,7 @@ func (h *Handler) convertOne(path string, input ConvertEncodingInput, policy bom
 	}
 	defer f.Close()
 
-	sourceEncodingName, sourceBOM, errMsg := convertSource(f, info.Size(), v.Path, input)
+	sourceEncodingName, sourceBOM, errMsg := convertSource(ctx, f, info.Size(), v.Path, input)
 	if errMsg != "" {
 		res.Error = errMsg
 		return res
@@ -233,14 +233,14 @@ func (h *Handler) convertOne(path string, input ConvertEncodingInput, policy bom
 }
 
 // convertSource names the encoding to convert from and the BOM the file carries, from its head and samples; errMsg is the refusal otherwise.
-func convertSource(f *os.File, size int64, path string, input ConvertEncodingInput) (name string, bom bomInfo, errMsg string) {
+func convertSource(ctx context.Context, f *os.File, size int64, path string, input ConvertEncodingInput) (name string, bom bomInfo, errMsg string) {
 	if input.From != "" {
 		name = strings.ToLower(input.From)
 		if _, ok := encoding.Get(name); !ok {
 			return "", bomInfo{}, fmt.Sprintf("unsupported source encoding: %s. Use list_encodings to see available encodings.", input.From)
 		}
 	} else {
-		detection, _, err := encoding.DetectSampleFromFile(f, size)
+		detection, _, err := encoding.DetectSampleFromFile(ctx, f, size)
 		if err != nil {
 			return "", bomInfo{}, fmt.Sprintf("failed to read file: %v", err)
 		}

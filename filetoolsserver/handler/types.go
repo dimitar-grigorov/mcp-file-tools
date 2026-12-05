@@ -67,7 +67,7 @@ type ListEncodingsOutput struct {
 	Encodings []encoding.EncodingListItem `json:"encodings"`
 }
 
-// DetectEncodingInput supports three modes: "sample" (default), "chunked", "full"
+// DetectEncodingInput: Mode is "sample", "chunked" or "full"; empty is the detection the other tools use.
 type DetectEncodingInput struct {
 	Path string `json:"path"`
 	Mode string `json:"mode,omitempty"`
@@ -379,18 +379,20 @@ type ManageLineEndingsInput struct {
 }
 
 type ManageLineEndingsOutput struct {
-	Style             string `json:"style"` // detect: dominant style; convert: the new style
-	TotalLines        int    `json:"totalLines,omitempty"`
-	InconsistentLines []int  `json:"inconsistentLines,omitempty"`
-	OriginalStyle     string `json:"originalStyle,omitempty"`
-	LinesChanged      int    `json:"linesChanged,omitempty"`
-	Message           string `json:"message,omitempty"`
-	Changed           bool   `json:"changed,omitempty"`
+	Style                    string `json:"style"` // detect: dominant style; convert: the new style
+	TotalLines               int    `json:"totalLines,omitempty"`
+	InconsistentLines        []int  `json:"inconsistentLines,omitempty"`
+	InconsistentLinesOmitted int    `json:"inconsistentLinesOmitted,omitempty"` // minority-style lines past the first 1000
+	OriginalStyle            string `json:"originalStyle,omitempty"`
+	LinesChanged             int    `json:"linesChanged,omitempty"`
+	Message                  string `json:"message,omitempty"`
+	Changed                  bool   `json:"changed,omitempty"`
 }
 
 // DetectLineEndingsOutput - Style is "crlf", "lf", "mixed", or "none"
 type DetectLineEndingsOutput struct {
-	Style             string `json:"style"`
-	TotalLines        int    `json:"totalLines"`
-	InconsistentLines []int  `json:"inconsistentLines"`
+	Style                    string `json:"style"`
+	TotalLines               int    `json:"totalLines"`
+	InconsistentLines        []int  `json:"inconsistentLines"`
+	InconsistentLinesOmitted int    `json:"inconsistentLinesOmitted,omitempty"`
 }

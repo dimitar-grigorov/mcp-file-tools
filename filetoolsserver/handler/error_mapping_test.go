@@ -42,7 +42,7 @@ func TestReadSingleFileErrorCodes(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := h.readSingleFile(tt.path, "")
+			got := h.readSingleFile(context.Background(), tt.path, "")
 			if got.ErrorCode != tt.wantCode {
 				t.Errorf("ErrorCode = %q, want %q (error: %q)", got.ErrorCode, tt.wantCode, got.Error)
 			}

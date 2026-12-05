@@ -5,6 +5,7 @@ package encoding
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -287,7 +288,7 @@ func DetectSample(data []byte) (DetectionResult, bool) {
 }
 
 // DetectForUse is the detection every tool goes by before it reads or writes a file, so that they agree on it.
-func DetectForUse(path string) (DetectionResult, error) {
+func DetectForUse(ctx context.Context, path string) (DetectionResult, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return DetectionResult{}, fmt.Errorf("failed to open file: %w", err)
@@ -297,14 +298,14 @@ func DetectForUse(path string) (DetectionResult, error) {
 	if err != nil {
 		return DetectionResult{}, fmt.Errorf("failed to stat file: %w", err)
 	}
-	result, _, err := DetectSampleFromFile(file, stat.Size())
+	result, _, err := DetectSampleFromFile(ctx, file, stat.Size())
 	return result, err
 }
 
 // DetectSampleFromFile is DetectForUse for an open file. It reads the samples, and when they hold nothing but ASCII it reads the whole
 // file in chunks instead: ASCII fits every encoding here, so such samples say nothing about the text between them.
 // validUTF8 is of the bytes it looked at.
-func DetectSampleFromFile(r io.ReaderAt, size int64) (result DetectionResult, validUTF8 bool, err error) {
+func DetectSampleFromFile(ctx context.Context, r io.ReaderAt, size int64) (result DetectionResult, validUTF8 bool, err error) {
 	// Up to three chunks the samples would be the whole file, so it is read as it is: joined samples lose a character that lies across two of them.
 	if size <= 3*ChunkSize {
 		data := make([]byte, size)
@@ -323,22 +324,25 @@ func DetectSampleFromFile(r io.ReaderAt, size int64) (result DetectionResult, va
 	sampled := joinDetectionSamples(samples)
 	if !samplesDecide(result, sampled) {
 		// Most such files are ASCII all through: then the samples' verdict stands, and no detector has to run over the file.
-		plain, err := plainASCII(r, size)
+		plain, err := plainASCII(ctx, r, size)
 		if err != nil {
 			return DetectionResult{}, false, err
 		}
 		if plain {
 			return result, true, nil
 		}
-		return detectChunked(r, size)
+		return detectChunked(ctx, r, size)
 	}
 	return result, utf8.Valid(sampled), nil
 }
 
 // plainASCII reports a file with no byte that is evidence of an encoding anywhere in it.
-func plainASCII(r io.ReaderAt, size int64) (bool, error) {
+func plainASCII(ctx context.Context, r io.ReaderAt, size int64) (bool, error) {
 	chunk := make([]byte, ChunkSize)
 	for offset := int64(0); offset < size; {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
 		n, err := r.ReadAt(chunk, offset)
 		if err != nil && err != io.EOF {
 			return false, fmt.Errorf("failed to read chunk at %d: %w", offset, err)
@@ -497,12 +501,12 @@ func readDetectionSamples(r io.ReaderAt, size int64) ([]byteSample, error) {
 }
 
 func detectChunkedFromReader(r io.ReaderAt, size int64) (DetectionResult, error) {
-	result, _, err := detectChunked(r, size)
+	result, _, err := detectChunked(context.Background(), r, size)
 	return result, err
 }
 
 // detectChunked also says whether the file is valid UTF-8, which the one pass sees anyway.
-func detectChunked(r io.ReaderAt, size int64) (DetectionResult, bool, error) {
+func detectChunked(ctx context.Context, r io.ReaderAt, size int64) (DetectionResult, bool, error) {
 	if size <= int64(ChunkSize) {
 		data := make([]byte, size)
 		if _, err := r.ReadAt(data, 0); err != nil && err != io.EOF {
@@ -514,7 +518,7 @@ func detectChunked(r io.ReaderAt, size int64) (DetectionResult, bool, error) {
 	head := make([]byte, 4) // longest BOM is UTF-32's
 	n, _ := r.ReadAt(head, 0)
 
-	scan := &chunkScan{r: r, size: size}
+	scan := &chunkScan{ctx: ctx, r: r, size: size}
 	result := decideVerdict(head[:n], scan.utf16, scan.vote)
 	if scan.err != nil {
 		return DetectionResult{}, false, scan.err
@@ -532,6 +536,7 @@ type chunkResult struct {
 
 // chunkScan walks the file once, feeding the UTF-16 analyzers and collecting a verdict per chunk. It runs on the ladder's first question, so a BOM means it never runs at all.
 type chunkScan struct {
+	ctx         context.Context // a whole-file pass stops between chunks when the request is cancelled
 	r           io.ReaderAt
 	size        int64
 	done        bool
@@ -553,6 +558,9 @@ func (s *chunkScan) run() {
 	chunk := make([]byte, ChunkSize)
 	var carry []byte
 	for offset := int64(0); offset < s.size; {
+		if s.err = s.ctx.Err(); s.err != nil {
+			return
+		}
 		n, err := s.r.ReadAt(chunk, offset)
 		if err != nil && err != io.EOF {
 			s.err = fmt.Errorf("failed to read chunk at %d: %w", offset, err)

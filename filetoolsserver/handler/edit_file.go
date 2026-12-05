@@ -84,7 +84,7 @@ func (h *Handler) HandleEditFile(ctx context.Context, req *mcp.CallToolRequest, 
 	originalMode := getFileMode(v.Path)
 
 	// The same sampled detection write_file and read_text_file use, so the three agree on one file.
-	encodingName, _, err := h.resolveWriteEncoding(input.Encoding, v.Path)
+	encodingName, _, err := h.resolveWriteEncoding(ctx, input.Encoding, v.Path)
 	if err != nil {
 		return errorResult(err.Error()), EditFileOutput{}, nil
 	}

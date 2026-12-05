@@ -301,7 +301,7 @@ func (h *Handler) searchFiles(ctx context.Context, files []string, opts grepOpti
 			if ctx.Err() != nil {
 				return fileHits{}
 			}
-			return searchSingleFile(path, opts)
+			return searchSingleFile(ctx, path, opts)
 		},
 		func(_ int, hits fileHits) bool {
 			if hits.binary {
@@ -380,14 +380,17 @@ func looksAtItsEnd(re *regexp.Regexp) bool {
 }
 
 // searchSingleFile streams one file; outside content mode it only counts, building nothing to discard.
-func searchSingleFile(path string, opts grepOptions) fileHits {
+func searchSingleFile(ctx context.Context, path string, opts grepOptions) fileHits {
 	f, info, err := openRegular(path)
 	if err != nil {
 		return fileHits{unopened: true}
 	}
 	defer f.Close()
 
-	br, name := openGrepText(f, info.Size(), opts.encoding, opts.fallback)
+	br, name := openGrepText(ctx, f, info.Size(), opts.encoding, opts.fallback)
+	if ctx.Err() != nil {
+		return fileHits{} // the detection was cut short, so the encoding is a guess
+	}
 	// Decode first: UTF-16 text is full of NUL bytes, so classify the decoded head.
 	// The head alone decides, so every output mode and page size skips the same files.
 	head := textstream.Head(br)
@@ -649,13 +652,13 @@ func validText(line []byte) string {
 }
 
 // openGrepText picks the search encoding and returns f decoded, falling back the same way reads do; the BOM is dropped so it can't shift line 1 columns or break ^ anchors.
-func openGrepText(f *os.File, size int64, forcedEncoding, fallback string) (*bufio.Reader, string) {
+func openGrepText(ctx context.Context, f *os.File, size int64, forcedEncoding, fallback string) (*bufio.Reader, string) {
 	if fallback == "" {
 		fallback = "utf-8"
 	}
 	name := canonicalCharset(forcedEncoding)
 	if forcedEncoding == "" {
-		name = detectGrepEncoding(f, size, fallback)
+		name = detectGrepEncoding(ctx, f, size, fallback)
 	}
 	br, err := textstream.NewReader(f, name)
 	if err != nil {
@@ -671,8 +674,8 @@ func openGrepText(f *os.File, size int64, forcedEncoding, fallback string) (*buf
 }
 
 // detectGrepEncoding picks the search encoding from the sampled bytes; valid UTF-8 beats a weak guess.
-func detectGrepEncoding(f *os.File, size int64, fallback string) string {
-	detection, sampleUTF8, err := encoding.DetectSampleFromFile(f, size)
+func detectGrepEncoding(ctx context.Context, f *os.File, size int64, fallback string) string {
+	detection, sampleUTF8, err := encoding.DetectSampleFromFile(ctx, f, size)
 	if err != nil || detection.Charset == "" {
 		return fallback
 	}

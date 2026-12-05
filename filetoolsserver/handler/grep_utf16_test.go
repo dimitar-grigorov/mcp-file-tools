@@ -119,7 +119,7 @@ func TestOpenGrepText(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer f.Close()
-			br, name := openGrepText(f, int64(len(tt.data)), tt.forced, "utf-8")
+			br, name := openGrepText(context.Background(), f, int64(len(tt.data)), tt.forced, "utf-8")
 			decoded, err := io.ReadAll(br)
 			if err != nil {
 				t.Fatal(err)

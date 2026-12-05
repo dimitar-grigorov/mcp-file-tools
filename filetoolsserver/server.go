@@ -100,7 +100,7 @@ func NewServer(allowedDirs []string, logger *slog.Logger, cfg *config.Config, op
 	// Orient: find files and directories
 	addTool(server, params, &mcp.Tool{
 		Name:        "tree",
-		Description: "Compact indented tree view of directory structure. PREFER THIS for directory visualization. Skips .gitignore'd files and .git (respectGitignore=false to include). Set showEncoding=true to detect and display file encodings (e.g., for auditing legacy codebases). Parameters: path (required), maxDepth (0=unlimited), maxFiles (default 1000), dirsOnly (bool), exclude (array of patterns), showEncoding (bool, shows detected encoding per file).",
+		Description: "Compact indented tree view of directory structure. PREFER THIS for directory visualization. Skips .gitignore'd files and .git (respectGitignore=false to include). Set showEncoding=true to detect and display file encodings (e.g., for auditing legacy codebases). Parameters: path (required), maxDepth (0=unlimited), maxFiles (default 1000), dirsOnly (bool), exclude (array of patterns), showEncoding (bool, shows detected encoding per file: a quick guess from samples, detect_encoding settles a doubt).",
 		Meta:        mcp.Meta{"anthropic/maxResultSizeChars": 200000},
 		Annotations: &mcp.ToolAnnotations{
 			Title:         "Tree (Compact)",
@@ -231,7 +231,7 @@ func NewServer(allowedDirs []string, logger *slog.Logger, cfg *config.Config, op
 	// Encoding, line endings, BOM
 	addTool(server, params, &mcp.Tool{
 		Name: "detect_encoding",
-		Description: "Auto-detect file encoding with confidence score (0-100) and BOM detection. ALWAYS use this first when encountering garbled text or � characters. Use before read_text_file to determine the correct encoding. Parameters: path (required), mode (sample=fast default, chunked=thorough, full=entire file). " +
+		Description: "Auto-detect file encoding with confidence score (0-100) and BOM detection. ALWAYS use this first when encountering garbled text or � characters. Use before read_text_file to determine the correct encoding. Parameters: path (required), mode (omit for what the read and write tools detect: samples, and the whole file when they are plain ASCII; sample=samples only, chunked=thorough, full=entire file). " +
 			"When the answer is in doubt the result also ranks candidates, all of them usable; retry the read with one and ask the user if two are plausible. A file the detector cannot place is refused rather than guessed at, with the same ranking in the error.",
 		Annotations: &mcp.ToolAnnotations{
 			Title:         "Detect Encoding",
@@ -258,7 +258,7 @@ func NewServer(allowedDirs []string, logger *slog.Logger, cfg *config.Config, op
 
 	addTool(server, params, &mcp.Tool{
 		Name: "manage_line_endings",
-		Description: "Detect or fix line endings. action=\"detect\" reports the dominant style (crlf/lf/mixed/none), total lines, and the line numbers that disagree — use it when a file looks inconsistent. action=\"convert\" rewrites the file to style, per code unit for UTF-16/32 and preserving its BOM; no-op if the file already matches. " +
+		Description: "Detect or fix line endings. action=\"detect\" reports the dominant style (crlf/lf/mixed/none), total lines, and the line numbers that disagree (the first 1000) — use it when a file looks inconsistent. action=\"convert\" rewrites the file to style, per code unit for UTF-16/32 and preserving its BOM; no-op if the file already matches. " +
 			"Parameters: path, action (\"detect\"|\"convert\"), style (\"lf\"|\"crlf\", required for convert), encoding (auto-detected, including most BOM-less UTF-16 — pass utf-16-le/utf-16-be if a very short or unusual file is misread). " +
 			`Example: {"path": "D:\\src\\unit1.pas", "action": "convert", "style": "crlf"}`,
 		Annotations: &mcp.ToolAnnotations{

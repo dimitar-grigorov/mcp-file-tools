@@ -32,7 +32,7 @@ func (h *Handler) HandleReadMultipleFiles(ctx context.Context, req *mcp.CallTool
 					ErrorCode: ErrCodeOperationFailed,
 				}
 			}
-			return h.readSingleFile(path, input.Encoding)
+			return h.readSingleFile(ctx, path, input.Encoding)
 		},
 		func(idx int, result FileReadResult) bool {
 			results[idx] = result
@@ -59,7 +59,7 @@ func (h *Handler) HandleReadMultipleFiles(ctx context.Context, req *mcp.CallTool
 }
 
 // readSingleFile reads a single file with optional encoding.
-func (h *Handler) readSingleFile(path, requestedEncoding string) FileReadResult {
+func (h *Handler) readSingleFile(ctx context.Context, path, requestedEncoding string) FileReadResult {
 	result := FileReadResult{Path: path}
 
 	v := h.ValidatePath(path)
@@ -69,7 +69,7 @@ func (h *Handler) readSingleFile(path, requestedEncoding string) FileReadResult 
 		return result
 	}
 
-	encResult, err := h.resolveEncoding(requestedEncoding, v.Path)
+	encResult, err := h.resolveEncoding(ctx, requestedEncoding, v.Path)
 	if err != nil {
 		result.Error = err.Error()
 		result.ErrorCode = ErrCodeEncoding

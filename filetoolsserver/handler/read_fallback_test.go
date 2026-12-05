@@ -46,7 +46,7 @@ func TestResolveEncoding_InconclusiveUsesConfiguredDefault(t *testing.T) {
 	cyrillic := &config.Config{DefaultEncoding: "cp1251"}
 	h := NewHandler([]string{dir}, WithConfig(cyrillic))
 
-	got, err := h.resolveEncoding("", path)
+	got, err := h.resolveEncoding(context.Background(), "", path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestResolveEncoding_DefaultConfigStillFallsBackToUTF8(t *testing.T) {
 		DefaultEncoding: config.DefaultEncoding,
 	}))
 
-	got, err := h.resolveEncoding("", path)
+	got, err := h.resolveEncoding(context.Background(), "", path)
 	if err != nil {
 		t.Fatal(err)
 	}

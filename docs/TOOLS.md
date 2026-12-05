@@ -336,7 +336,7 @@ Compact indented tree view optimized for AI/LLM consumption.
 - `maxFiles` (optional): Maximum entries to return (default: 1000)
 - `dirsOnly` (optional): Only show directories, not files
 - `exclude` (optional): Array of patterns to exclude
-- `showEncoding` (optional): Detect and display encoding per file (useful for auditing legacy codebases)
+- `showEncoding` (optional): Detect and display encoding per file (useful for auditing legacy codebases). A quick guess from samples of each file; `detect_encoding` settles a doubt
 
 **Example:**
 ```json
@@ -613,8 +613,9 @@ Detect the encoding of a file with confidence percentage. Useful for diagnosing 
 
 **Parameters:**
 - `path` (required): Path to the file
-- `mode` (optional): Detection mode
-  - `sample` (default): Read begin/middle/end samples - fast, good for most files
+- `mode` (optional): Detection mode. Omitted, the answer is what the read and write tools detect (`tree` with `showEncoding` looks at samples only): the
+  samples, and the whole file in a streamed pass when the samples are plain ASCII
+  - `sample`: Read begin/middle/end samples only - fast, but ASCII samples answer `ascii`
   - `chunked`: Read all chunks with weighted averaging - thorough but slower
   - `full`: Read entire file - most accurate but holds the whole file in memory; `chunked`
     reads every byte without holding it
@@ -801,7 +802,8 @@ NUL bytes refuse the conversion.
 **Style values:**
 - `crlf`: All lines use Windows line endings (`\r\n`)
 - `lf`: All lines use Unix line endings (`\n`)
-- `mixed`: File has both — `inconsistentLines` lists lines with the minority style
+- `mixed`: File has both — `inconsistentLines` lists lines with the minority style, the first
+  1000 of them; `inconsistentLinesOmitted` counts the rest
 - `none`: File has no line endings (single line or empty)
 
 `totalLines` counts newline-terminated lines: a trailing newline does not add a phantom final line, and an empty file reports `0`. (Matches `read_text_file`.)

@@ -16,7 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Behaviour change:** binary files are not text: `read_text_file` answers `binary: true`, `edit_file` refuses, grep counts them in `binaryFilesSkipped`.
 - **Behaviour change:** `convert_encoding` refuses bytes invalid in the source encoding instead of writing U+FFFD.
 - **Behaviour change:** grep cuts a returned line to 4096 bytes around the match.
-- Every tool detects the encoding the same way, and reads the whole file when the samples are plain ASCII.
+- Every tool detects the encoding the same way, and reads the whole file when the samples are plain ASCII; `detect_encoding` without a `mode` answers the same.
+- **Behaviour change:** `manage_line_endings` detect lists the first 1000 inconsistent lines and counts the rest in `inconsistentLinesOmitted`.
 - `check_for_updates` lists what changed since your version in `changes`, read from `CHANGELOG.md` of the new release. A failed update check is now honoured for 30 minutes instead of retried on every call.
 
 ## [4.6.3] - 2026-11-23

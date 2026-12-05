@@ -850,7 +850,7 @@ func TestConvertEncoding_ConvertsTheFileItInspected(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	source, bom, errMsg := convertSource(f, info.Size(), path, ConvertEncodingInput{From: "utf-8"})
+	source, bom, errMsg := convertSource(context.Background(), f, info.Size(), path, ConvertEncodingInput{From: "utf-8"})
 	if errMsg != "" || !bom.HasBOM {
 		t.Fatalf("source: %s, bom %+v", errMsg, bom)
 	}
@@ -1193,5 +1193,120 @@ func TestGrep_FilesSearchedCountsOpenedFiles(t *testing.T) {
 	out := h.searchFiles(context.Background(), []string{dir, filepath.Join(dir, "gone.txt"), real}, grepOptions{re: regexp.MustCompile("needle"), mode: outputModeContent, perFileLimit: 10}, 10, 0)
 	if out.FilesSearched != 1 || len(out.Matches) != 1 {
 		t.Errorf("filesSearched = %d with %d matches, want 1 and 1", out.FilesSearched, len(out.Matches))
+	}
+}
+
+// Detecting line endings counts them; only the lines of the minority style are kept, and only the first of those.
+func TestDetectLineEndings_CountsWithoutARecordPerLine(t *testing.T) {
+	dir := t.TempDir()
+	h := NewHandler([]string{dir})
+	path := filepath.Join(dir, "lines.txt")
+	const lines = 4 << 20
+	if err := os.WriteFile(path, bytes.Repeat([]byte("x\n"), lines), 0644); err != nil {
+		t.Fatal(err)
+	}
+	var out DetectLineEndingsOutput
+	allocated := allocatedBy(func() {
+		_, out, _ = h.HandleDetectLineEndings(context.Background(), nil, DetectLineEndingsInput{Path: path})
+	})
+	if out.Style != LineEndingLF || out.TotalLines != lines || len(out.InconsistentLines) != 0 {
+		t.Fatalf("got %s, %d lines, %d inconsistent", out.Style, out.TotalLines, len(out.InconsistentLines))
+	}
+	// A record per newline was 16 bytes each, and the slice doubled its way there.
+	if allocated > 4<<20 {
+		t.Errorf("allocated %d MB to count the line endings of an 8 MB file", allocated>>20)
+	}
+}
+
+// detect_encoding without a mode answers what the next read will decode with, also when the samples hold only ASCII.
+func TestDetectEncoding_DefaultModeIsTheDetectionTheToolsUse(t *testing.T) {
+	dir := t.TempDir()
+	h := NewHandler([]string{dir})
+	path := filepath.Join(dir, "island.pas")
+	cyrillic, _ := charmap.Windows1251.NewEncoder().Bytes([]byte(strings.Repeat("// Привет, это комментарий на русском языке\r\n", 20)))
+	if err := os.WriteFile(path, asciiWithIsland(cyrillic), 0644); err != nil {
+		t.Fatal(err)
+	}
+	_, read, _ := h.HandleReadTextFile(context.Background(), nil, ReadTextFileInput{Path: path})
+	_, detected, _ := h.HandleDetectEncoding(context.Background(), nil, DetectEncodingInput{Path: path})
+	if read.DetectedEncoding != "windows-1251" || detected.Encoding != read.DetectedEncoding {
+		t.Errorf("detect_encoding says %q, read_text_file decoded as %q", detected.Encoding, read.DetectedEncoding)
+	}
+	// The explicit mode still means the samples and nothing else.
+	if _, sampled, _ := h.HandleDetectEncoding(context.Background(), nil, DetectEncodingInput{Path: path, Mode: "sample"}); sampled.Encoding == "windows-1251" {
+		t.Errorf("mode=sample must look at the samples only, got %q", sampled.Encoding)
+	}
+}
+
+// A mixed file lists the first lines of its minority style and counts the rest.
+func TestDetectLineEndings_ListsTheFirstInconsistentLinesAndCountsTheRest(t *testing.T) {
+	dir := t.TempDir()
+	h := NewHandler([]string{dir})
+	path := filepath.Join(dir, "mixed.txt")
+	const pairs = maxInconsistentLines + 500
+	if err := os.WriteFile(path, []byte(strings.Repeat("a\r\nb\r\nc\n", pairs)), 0644); err != nil {
+		t.Fatal(err)
+	}
+	_, out, _ := h.HandleManageLineEndings(context.Background(), nil, ManageLineEndingsInput{Path: path, Action: "detect"})
+	if out.Style != LineEndingMixed || out.TotalLines != 3*pairs || len(out.InconsistentLines) != maxInconsistentLines ||
+		out.InconsistentLines[0] != 3 || out.InconsistentLines[maxInconsistentLines-1] != 3*maxInconsistentLines || out.InconsistentLinesOmitted != 500 {
+		t.Errorf("got %s, %d lines, %d listed, %d omitted", out.Style, out.TotalLines, len(out.InconsistentLines), out.InconsistentLinesOmitted)
+	}
+}
+
+// The candidates of the default mode are ranked from the bytes that decided, not from ASCII samples that say utf-8.
+func TestDetectEncoding_DefaultModeRanksTheBytesWithEvidence(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "island.pas")
+	cyrillic, _ := charmap.Windows1251.NewEncoder().Bytes([]byte(strings.Repeat("// Привет, это комментарий на русском языке\r\n", 20)))
+	if err := os.WriteFile(path, asciiWithIsland(cyrillic), 0644); err != nil {
+		t.Fatal(err)
+	}
+	forUse := detectionCandidates(context.Background(), path, "")
+	if len(forUse) == 0 || forUse[0].Charset != "windows-1251" {
+		t.Errorf("default mode ranked %v, want windows-1251 first", forUse)
+	}
+	if sampled := detectionCandidates(context.Background(), path, "sample"); len(sampled) > 0 && sampled[0].Charset == "windows-1251" {
+		t.Errorf("mode=sample ranks the samples only, got %v", sampled)
+	}
+}
+
+// The whole-file pass of the detection stops when the request is cancelled.
+func TestDetection_WholeFilePassStopsOnCancel(t *testing.T) {
+	dir := t.TempDir()
+	h := NewHandler([]string{dir})
+	path := filepath.Join(dir, "island.pas")
+	cyrillic, _ := charmap.Windows1251.NewEncoder().Bytes([]byte(strings.Repeat("// Привет, это комментарий на русском языке\r\n", 20)))
+	if err := os.WriteFile(path, asciiWithIsland(cyrillic), 0644); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := encoding.DetectForUse(ctx, path); err != context.Canceled {
+		t.Errorf("DetectForUse: got %v, want context.Canceled", err)
+	}
+	if res, _, _ := h.HandleDetectEncoding(ctx, nil, DetectEncodingInput{Path: path}); !res.IsError {
+		t.Error("detect_encoding answered on a cancelled request")
+	}
+	if res, _, _ := h.HandleReadTextFile(ctx, nil, ReadTextFileInput{Path: path}); !res.IsError {
+		t.Error("read_text_file answered on a cancelled request")
+	}
+}
+
+// A cancelled detection must not turn into a write in the default encoding.
+func TestEditFile_CancelledDetectionChangesNothing(t *testing.T) {
+	dir := t.TempDir()
+	h := NewHandler([]string{dir})
+	path := filepath.Join(dir, "island.pas")
+	cyrillic, _ := charmap.Windows1251.NewEncoder().Bytes([]byte(strings.Repeat("// Привет, это комментарий на русском языке\r\n", 20)))
+	data := asciiWithIsland(cyrillic)
+	if err := os.WriteFile(path, data, 0644); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	res, _, _ := h.HandleEditFile(ctx, nil, EditFileInput{Path: path, Edits: []EditOperation{{OldText: "HEADER", NewText: "first"}}})
+	if got, _ := os.ReadFile(path); !res.IsError || !bytes.Equal(got, data) {
+		t.Errorf("a cancelled edit must fail and leave the file alone: %s", extractTextFromResult(res.Content))
 	}
 }

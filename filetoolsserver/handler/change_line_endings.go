@@ -184,7 +184,7 @@ func (h *Handler) HandleChangeLineEndings(ctx context.Context, req *mcp.CallTool
 		return errorResult("style must be \"lf\" or \"crlf\""), ChangeLineEndingsOutput{}, nil
 	}
 
-	encResult, err := h.resolveEncoding(input.Encoding, v.Path)
+	encResult, err := h.resolveEncoding(ctx, input.Encoding, v.Path)
 	if err != nil {
 		return errorResult(err.Error()), ChangeLineEndingsOutput{}, nil
 	}

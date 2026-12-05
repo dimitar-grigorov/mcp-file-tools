@@ -180,7 +180,7 @@ func TestBigFileSim(t *testing.T) {
 		return fmt.Sprintf("%s, confidence %d", result.Charset, result.Confidence)
 	})
 	report("(detection)", "ascii.log, as the tools detect", func() string {
-		result, _ := encoding.DetectForUse(asciiPath)
+		result, _ := encoding.DetectForUse(ctx, asciiPath)
 		return fmt.Sprintf("%s, confidence %d", result.Charset, result.Confidence)
 	})
 	two, ten := 2, 10
@@ -249,6 +249,13 @@ func TestBigFileSim(t *testing.T) {
 			return "ERROR: " + resultText(res)
 		}
 		return fmt.Sprintf("%s, confidence %d", out.Encoding, out.Confidence)
+	})
+	report("manage_line_endings", "app.log detect", func() string {
+		res, out, _ := h.HandleDetectLineEndings(ctx, nil, DetectLineEndingsInput{Path: logPath})
+		if res.IsError {
+			return "ERROR: " + resultText(res)
+		}
+		return fmt.Sprintf("%s, %d lines, %d inconsistent listed, %d more", out.Style, out.TotalLines, len(out.InconsistentLines), out.InconsistentLinesOmitted)
 	})
 	report("manage_line_endings", "app.log convert to lf", func() string {
 		res, out, _ := h.HandleChangeLineEndings(ctx, nil, ChangeLineEndingsInput{Path: logPath, Style: "lf"})
