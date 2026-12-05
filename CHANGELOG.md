@@ -12,13 +12,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Security:** Windows paths naming an NTFS alternate data stream (`a.txt:Zone.Identifier`, `a.txt::$DATA`) are refused, so `delete_file` can no longer strip Mark-of-the-Web.
 - Error results no longer carry an empty `structuredContent` (go-sdk 1.9.0), which read as a real `fileSizeBytes: 0` or `isFile: false`.
 - **Files are streamed, not loaded whole.** A two-line read of a 100 MB file took up to 460 MB, now 2 MB; grep, `convert_encoding`, `manage_bom` and `manage_line_endings` likewise. `edit_file` holds twice the text instead of up to eight times the file.
-- **Behaviour change:** a whole read of a file over 64 MB returns the first 100 KB with `truncated` and `nextOffset`. No tool refuses a file for its size; `MCP_MEMORY_THRESHOLD` is gone.
+- **Behaviour change:** a whole read of a file over 1 MB returns the first 100 KB with `truncated` and `nextOffset`. No tool refuses a file for its size; `MCP_MEMORY_THRESHOLD` is gone.
 - **Behaviour change:** binary files are not text: `read_text_file` answers `binary: true`, `edit_file` refuses, grep counts them in `binaryFilesSkipped`.
 - **Behaviour change:** `convert_encoding` refuses bytes invalid in the source encoding instead of writing U+FFFD.
 - **Behaviour change:** grep cuts a returned line to 4096 bytes around the match.
 - Every tool detects the encoding the same way, and reads the whole file when the samples are plain ASCII; `detect_encoding` without a `mode` answers the same.
 - **Behaviour change:** `manage_line_endings` detect lists the first 1000 inconsistent lines and counts the rest in `inconsistentLinesOmitted`.
 - `check_for_updates` lists what changed since your version in `changes`, read from `CHANGELOG.md` of the new release. A failed update check is now honoured for 30 minutes instead of retried on every call.
+- `edit_file` asks to report a replacement count only after `replaceAll`, not after every multi-edit.
 
 ## [4.6.3] - 2026-11-23
 

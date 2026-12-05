@@ -42,8 +42,8 @@ func binaryFileError(path, encodingName string) error {
 		path, ErrBinaryFile, encodingName)
 }
 
-// wholeReadLimit is the file size up to which a read without offset or limit returns the whole text, as it always has; fixed, because what a model can take does not depend on the machine.
-const wholeReadLimit = 64 << 20
+// wholeReadLimit is the file size up to which a read without offset or limit returns the whole text, as the built-in Read; fixed, because what a model can take does not depend on the machine.
+const wholeReadLimit = 1 << 20
 
 // firstPartBytes is what a read hands back of a text too large to return whole: about what a model takes in one result (25k tokens).
 const firstPartBytes = 100_000

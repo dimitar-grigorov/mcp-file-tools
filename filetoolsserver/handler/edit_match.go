@@ -12,7 +12,7 @@ import (
 	"strings"
 )
 
-// applyEdits applies edits in order and counts the places changed; several matches need replaceAll.
+// applyEdits applies edits in order and counts the places replaceAll edits changed; several matches need replaceAll.
 func applyEdits(content string, edits []EditOperation) (string, int, error) {
 	return applyEditsMatching(content, edits, false)
 }
@@ -39,7 +39,9 @@ func applyEditsMatching(content string, edits []EditOperation, wholeLines bool) 
 				return "", 0, ambiguousError(edit.OldText, lineNumbers(modifiedContent, starts))
 			}
 			modifiedContent = replaceAt(modifiedContent, starts, len(normalizedOld), normalizedNew)
-			replacements += len(starts)
+			if edit.ReplaceAll {
+				replacements += len(starts)
+			}
 			continue
 		}
 
@@ -53,14 +55,15 @@ func applyEditsMatching(content string, edits []EditOperation, wholeLines bool) 
 			for _, start := range slices.Backward(starts) {
 				modifiedContent = replaceLineBlock(modifiedContent, normalizedOld, normalizedNew, start, oldLineCount)
 			}
-			replacements += len(starts)
+			if edit.ReplaceAll {
+				replacements += len(starts)
+			}
 			continue
 		}
 
 		candidate := closestCandidate(modifiedContent, normalizedOld)
 		if edit.Similarity != nil && candidate.start >= 0 && candidate.score >= *edit.Similarity {
 			modifiedContent = replaceLineBlock(modifiedContent, normalizedOld, normalizedNew, candidate.start, candidate.lines)
-			replacements++
 			continue
 		}
 		return "", 0, noMatchError(modifiedContent, candidate, edit.OldText, edit.Similarity)

@@ -115,7 +115,7 @@ func TestBigFileSim(t *testing.T) {
 	}
 	size := mb << 20
 	dir := t.TempDir()
-	// Whole reads stop at half the file size instead of 64 MB, so the large-file answers show at any size.
+	// Whole reads stop at half the file size instead of 1 MB, so the large-file answers show at any size.
 	threshold := int64(size / 2)
 	h := NewHandler([]string{dir}, WithConfig(&config.Config{DefaultEncoding: "utf-8"}))
 	h.wholeReadLimit = threshold

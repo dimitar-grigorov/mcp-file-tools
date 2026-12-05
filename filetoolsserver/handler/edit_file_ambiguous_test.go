@@ -69,8 +69,27 @@ func TestApplyEdits_UniqueStillApplies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != "a\nB\nc\n" || n != 1 {
+	if got != "a\nB\nc\n" || n != 0 {
 		t.Errorf("got %q n=%d", got, n)
+	}
+}
+
+// Several plain edits are not replaceAll: the note asking to report a count fired on every multi-edit.
+func TestHandleEditFile_PlainEditsNoReplaceAllNote(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "a.txt")
+	if err := os.WriteFile(p, []byte("a\nb\nc\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	res, out, err := NewHandler([]string{dir}).HandleEditFile(context.Background(), nil, EditFileInput{
+		Path:  p,
+		Edits: []EditOperation{{OldText: "a", NewText: "A"}, {OldText: "c", NewText: "C"}},
+	})
+	if err != nil || res.IsError {
+		t.Fatalf("err %v, result %+v", err, res)
+	}
+	if out.Replacements != 0 || strings.Contains(hashResultText(res), "replaceAll") {
+		t.Errorf("Replacements = %d, text %q", out.Replacements, hashResultText(res))
 	}
 }
 

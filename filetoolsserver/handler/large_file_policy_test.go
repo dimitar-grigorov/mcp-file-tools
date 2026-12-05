@@ -90,9 +90,9 @@ func TestReadTextFile_TooLargeSingleLineIsCutInside(t *testing.T) {
 
 func TestReadTextFile_BelowLimitStaysWhole(t *testing.T) {
 	dir := t.TempDir()
-	h := NewHandler([]string{dir}) // whole reads up to 64 MB
+	h := NewHandler([]string{dir}) // whole reads up to 1 MB
 	path := filepath.Join(dir, "big.txt")
-	data := strings.Repeat("a line of text\n", 200_000) // 3 MB, far past firstPartBytes
+	data := strings.Repeat("a line of text\n", 60_000) // 900 KB, far past firstPartBytes
 	if err := os.WriteFile(path, []byte(data), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -864,9 +864,9 @@ func TestConvertEncoding_ConvertsTheFileItInspected(t *testing.T) {
 	}
 }
 
-// asciiWithIsland is about 1 MB of ASCII lines with island written at 200 KB: between the three samples detection reads first.
+// asciiWithIsland is just under 1 MiB of ASCII lines, so a read returns it whole, with island written at 200 KB: between the three samples detection reads first.
 func asciiWithIsland(island []byte) []byte {
-	data := bytes.Repeat([]byte("plain ascii line of code;\r\n"), 40_000)
+	data := bytes.Repeat([]byte("plain ascii line of code;\r\n"), 38_000)
 	copy(data, "HEADER\r\n")
 	copy(data[200_000-200_000%27:], island)
 	return data

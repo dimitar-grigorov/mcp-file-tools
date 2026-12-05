@@ -96,11 +96,11 @@ no BOM is better handled by the agent's own built-in tools.
 `totalLines` counts newline-terminated lines: a trailing newline does not add an empty final line, and an empty file is `0`. (Matches `manage_line_endings`.)
 
 The file is streamed, so a read with `offset`/`limit` or `maxCharacters` costs the text it
-returns, whatever the file's size. No read fails for size. A file larger than 64 MB read
+returns, whatever the file's size. No read fails for size. A file larger than 1 MB read
 without `offset`/`limit` comes back as its first part, about 100 KB of whole lines:
 `truncated` is true, `nextOffset` is the line to continue from, `totalLines` covers the whole file and the content ends with a
 `[TRUNCATED after line N … Continue with offset=N+1 and a limit.]` marker. A page of such a
-file that is itself larger than 64 MB of text is cut the same way. When a result has
+file that is itself larger than 1 MB of text is cut the same way. When a result has
 `nextOffset`, continue from it, not from `offset` + `limit`. Smaller files come back
 whole.
 
