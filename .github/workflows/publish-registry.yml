@@ -24,8 +24,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       VERSION_TAG: ${{ inputs.version }}
-      MCP_PUBLISHER_VERSION: 1.8.21
-      MCP_PUBLISHER_SHA256: ca2e5b24e8fc2718be4bb58ab086b39b7d60c79840c24b2057bc3f36d6ab2a59
+      MCP_PUBLISHER_VERSION: 1.8.23
+      MCP_PUBLISHER_SHA256: d338561760933e87af6dfce4673b0b9e76d2bb7b954f8d090a9285a77a2d449c
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
