@@ -157,6 +157,8 @@ install.
 - **Downloaded binary:** close every client that uses it (the file is locked while it runs)
   and repeat the [download](#download-the-binary). The registration stays valid.
 - **Go:** run the same `go install` command again.
+- **Docker:** rebuild the image from the new release with `--build-arg VERSION=<its number>`;
+  without the argument the server does not check for updates.
 
 The check asks `api.github.com` for the latest release, at most every 30 minutes; when an
 update exists it also reads that release's `CHANGELOG.md` from `raw.githubusercontent.com`.

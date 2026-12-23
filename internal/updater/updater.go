@@ -132,7 +132,7 @@ func updateSteps(env install.Env) string {
 			"Instructions: " + RepoURL + "#updating-the-plugin"
 	}
 
-	steps := "To update, re-download the binary over the existing one"
+	steps := "To update, re-download the binary over the existing one (go install: run it again, Docker: rebuild the image)"
 	switch env.Client {
 	case install.ClaudeCode:
 		steps += " after closing all Claude Code sessions (the binary is locked while running)."

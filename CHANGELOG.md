@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Named pipes no longer hang `tree` with `showEncoding`, `read_text_file` or `detect_encoding` on Linux and macOS.
 - The hint to use the built-in tools no longer appears for pure ASCII files.
 - More guessed parameter names work: `start_line`, `end_line`, `length` beside `offset`, `line_endings`, `target`, `action: "check"`.
+- The update check works after `go install`, and in Docker when built with `--build-arg VERSION`.
 
 ## [4.7.0] - 2026-12-05
 

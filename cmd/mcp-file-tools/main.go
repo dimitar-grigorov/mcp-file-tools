@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"regexp"
+	"runtime/debug"
 	"strings"
 
 	"github.com/dimitar-grigorov/mcp-file-tools/v4/filetoolsserver"
@@ -22,6 +24,22 @@ import (
 
 // version is set at build time via ldflags
 var version = "dev"
+
+// releaseVersion leaves out "(devel)" and pseudo-versions: no release to compare them with, so they stay dev builds.
+var releaseVersion = regexp.MustCompile(`^v?(\d+\.\d+\.\d+)$`)
+
+// buildVersion prefers the ldflags value and falls back to the module version, which is all go install records.
+func buildVersion(ldflags string, info *debug.BuildInfo) string {
+	if ldflags != "dev" && ldflags != "" {
+		return strings.TrimPrefix(ldflags, "v")
+	}
+	if info != nil {
+		if m := releaseVersion.FindStringSubmatch(info.Main.Version); m != nil {
+			return m[1]
+		}
+	}
+	return "dev"
+}
 
 func main() {
 	// Logs go to stderr; stdout is reserved for the MCP stdio protocol.
@@ -37,6 +55,8 @@ func main() {
 	}
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level})))
 
+	info, _ := debug.ReadBuildInfo()
+	version = buildVersion(version, info)
 	filetoolsserver.Version = version
 
 	if len(os.Args) == 2 && (os.Args[1] == "--version" || os.Args[1] == "-v") {

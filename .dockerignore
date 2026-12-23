@@ -1,0 +1,7 @@
+# Only what go build reads, so .git and local credentials never reach the builder.
+*
+!go.mod
+!go.sum
+!cmd
+!filetoolsserver
+!internal
