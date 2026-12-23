@@ -5,6 +5,8 @@ description: Diagnoses mojibake and audits or bulk-converts non-UTF-8 files with
 
 # Fixing text encodings
 
+Tools are written here as `file-tools:tree`; in Codex that one is `mcp__file_tools__tree`.
+
 The `file-tools` server auto-detects encoding on read and writes back in the file's
 original encoding, BOM and line endings intact. Reach for this skill for the
 multi-file and diagnostic work that a single tool call does not cover.
@@ -15,13 +17,13 @@ Read the symptom, then act. Do not guess encodings by trial and error.
 
 | Symptom | Cause | Action |
 |---|---|---|
-| `Íàñòðîéêè` — Cyrillic as Western letters | CP1251 bytes decoded as CP1252/Latin-1 | Read it with `encoding: "cp1251"` |
+| `Íàñòðîéêè`, Cyrillic as Western letters | CP1251 bytes decoded as CP1252/Latin-1 | Read it with `encoding: "cp1251"` |
 | `Ð`, `Ñ`, `â€™` sequences | UTF-8 bytes decoded as a single-byte charset | The file is already UTF-8; read it as UTF-8 |
-| `?` where letters should be | Characters were **already lost** on a previous save to a charset that lacks them | Not recoverable — restore from version control |
+| `?` where letters should be | Characters were **already lost** on a previous save to a charset that lacks them | Not recoverable: restore from version control |
 | `�` (U+FFFD) | Byte sequence invalid for the assumed encoding | Run `file-tools:detect_encoding` and use what it reports |
 
 `file-tools:detect_encoding` returns a confidence score. Below ~50 the file is
-probably not text in a supported encoding, or is too short to judge — say so rather
+probably not text in a supported encoding, or is too short to judge: say so rather
 than converting it anyway.
 
 ## Surveying a legacy project
@@ -48,7 +50,7 @@ Converting is irreversible for characters the target lacks. Work through this li
 - [ ] 5. Re-run the survey to confirm nothing was missed
 ```
 
-**Step 2 — prove it on one file first:**
+**Step 2: prove it on one file first:**
 
 ```
 file-tools:convert_encoding  { "path": "D:/proj/src/unit1.pas", "to": "utf-8", "backup": true }
@@ -60,7 +62,7 @@ conversion (for example UTF-8 to CP1251) **fails rather than corrupting text** w
 target lacks a character, so a failure here is information, not a setback. Report which
 files failed and why.
 
-**Step 3 — verify before scaling up.** Read the converted file and check the
+**Step 3: verify before scaling up.** Read the converted file and check the
 non-ASCII text actually reads correctly. Detection confidence is not proof.
 
 Keep `backup=true` for every step. The `.bak` files are the only undo; an existing one
@@ -69,7 +71,7 @@ is never overwritten, so the tool refuses that file instead.
 ## Line endings and BOM
 
 - A UTF-8 BOM breaks PHP and shell scripts: `file-tools:manage_bom` with `action: "strip"`.
-- UTF-16 files need their BOM — do not strip it.
+- UTF-16 files need their BOM: do not strip it.
 - Mixed CRLF/LF: `file-tools:manage_line_endings` with `action: "convert"`.
 
 `file-tools:read_text_file` reports mixed line endings in its `hint` field. Surface
@@ -87,8 +89,10 @@ Do not write code or extra steps for these:
 ## Legacy teams
 
 If a project should default to a legacy encoding for **new** files, set
-`MCP_DEFAULT_ENCODING` (for example `cp1251`) in the project's `.mcp.json` rather
-than passing `encoding` on every call. Existing files keep their own encoding either way.
+`MCP_DEFAULT_ENCODING` (for example `cp1251`) for the project rather than passing
+`encoding` on every call: under `env` in `.claude/settings.json` for the Claude Code plugin,
+or in the server's entry in `.mcp.json` or `.codex/config.toml`. Existing files keep their
+own encoding either way.
 
 This matters most for Delphi 2007 and older, which read UTF-8 only when it carries a BOM:
 a UTF-8 file without one is silently treated as ANSI. Adding a Cyrillic literal to a

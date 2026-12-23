@@ -7,15 +7,14 @@ Install and update commands are in the
 
 ## Bundled skill
 
-`skills/fixing-text-encodings/` — diagnosing mojibake and auditing or bulk-converting a
-legacy codebase. Claude loads it on demand when a task matches; it costs nothing until
-then. Not needed for ordinary UTF-8 work.
+`skills/fixing-text-encodings/` is for diagnosing mojibake and auditing or bulk-converting a
+legacy codebase. The client loads it when a task matches.
 
 ## Encoding guard
 
-`hooks/hooks.json` stops built-in Read, Edit and Write on a workspace file that is not
-UTF-8 and names the matching tool here. UTF-8, UTF-16LE with a
-BOM (the built-in tools handle both) and binary files pass untouched. It looks at the first 8 MB of a file.
+Claude Code only. `hooks/hooks.json` stops built-in Read, Edit and Write on a workspace file
+that is not UTF-8 and names the matching tool here. UTF-8, UTF-16LE with a BOM (the built-in
+tools handle both) and binary files pass untouched. It looks at the first 8 MB of a file.
 `MCP_FILE_TOOLS_GUARD=off` disables it.
 
 ## How it works
@@ -24,14 +23,12 @@ In Claude Code `.mcp.json` declares one MCP server (`file-tools`) launched as
 `node ${CLAUDE_PLUGIN_ROOT}/bin/run.js`. On first launch the script downloads the
 pinned release binary for your OS/arch, verifies its SHA-256 against the release
 `checksums.txt`, caches it, then hands stdio to it. Later launches reuse the cache.
-
-No directory configuration is needed: the server allows the folder Claude Code was
-started in. `MCP_FILE_TOOLS_ALLOWED_DIRS` replaces it with the folders you list.
+When the pinned release cannot be downloaded, the newest cached one starts; a wrong checksum
+stops the start.
 
 In Codex `.codex-plugin/plugin.json` does the same. Codex has no variable for the plugin folder in
 this format, so its entry finds `bin/run.js` in the Codex plugin cache. It also passes on only the
-environment variables listed in `env_vars`, so a new `MCP_*` variable has to be added there. The
-encoding guard is Claude Code only.
+environment variables listed in `env_vars`, so a new `MCP_*` variable has to be added there.
 
 ## Requirements
 

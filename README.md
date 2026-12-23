@@ -79,10 +79,10 @@ codex plugin add mcp-file-tools@mcp-file-tools
 Start a new session. The server reaches the folder you start Codex in.
 
 > [!NOTE]
-> The Codex IDE extension does not load plugins:
+> OpenAI does not support plugins in the Codex IDE extension:
 > [register the binary](docs/INSTALL.md#codex-without-the-plugin) there.
 
-Update:
+Codex updates the plugin by itself when it starts. To update at once:
 
 ```bash
 codex plugin marketplace upgrade mcp-file-tools
@@ -121,8 +121,8 @@ Ask in plain words:
 
 The server reaches only the folders it was given; a symlink or junction that points outside
 is rejected. See [which folders](docs/extra.md#which-folders-the-server-can-reach), and
-[auto-approving tools](docs/extra.md#auto-approving-tools-in-claude-code) to stop the
-permission prompts.
+auto-approving tools in [Claude Code](docs/extra.md#auto-approving-tools-in-claude-code) or
+[Codex](docs/extra.md#auto-approving-tools-in-codex) to stop the permission prompts.
 
 ## Tools
 
@@ -150,8 +150,9 @@ permission prompts.
 - [`list_allowed_directories`](docs/TOOLS.md#list_allowed_directories) - Show the folders the server can reach
 - [`check_for_updates`](docs/TOOLS.md#check_for_updates) - Check for a newer release
 
-Three [prompts](docs/TOOLS.md#prompts) come with it as user commands: `audit_encodings`,
-`fix_mojibake`, `migrate_to_utf8`. Binary and media files are out of scope; this is a text tool.
+In Claude Code three [prompts](docs/TOOLS.md#prompts) come with it as user commands:
+`audit_encodings`, `fix_mojibake`, `migrate_to_utf8`. Binary and media files are out of scope;
+this is a text tool.
 
 ### Supported encodings
 

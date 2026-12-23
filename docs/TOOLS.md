@@ -877,8 +877,8 @@ result (in Codex, to the next `edit_file` result). `MCP_NO_UPDATE_CHECK=1` disab
 **Parameters:**
 - `force` (optional): Bypass the cached result and query GitHub now (default: false)
 
-Returns `currentVersion`, `latestVersion`, `installMethod` (`plugin` when the Claude Code
-plugin launcher started the server, otherwise `manual`), and `updateMessage` when an update
+Returns `currentVersion`, `latestVersion`, `installMethod` (`plugin` when the launcher of
+a plugin started the server, otherwise `manual`), and `updateMessage` when an update
 exists — with the update steps that apply to that install and client. `changes` then holds the
 `CHANGELOG.md` sections after the running version, newest first, cut at about 4 KB with a link
 to the full changelog; it is left out when the changelog cannot be fetched.

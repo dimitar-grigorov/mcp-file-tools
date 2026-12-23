@@ -7,36 +7,30 @@ Folders, settings and permissions are in [extra.md](extra.md).
 - [Download the binary](#download-the-binary)
 - [Claude Code without the plugin](#claude-code-without-the-plugin)
 - [Codex without the plugin](#codex-without-the-plugin)
-- [Gemini CLI](#gemini-cli)
-- [Claude Desktop, Cursor, VS Code](#claude-desktop-cursor-vs-code)
+- [Gemini and Antigravity CLI](#gemini-and-antigravity-cli)
+- [Claude Desktop, Grok Build (Cursor), VS Code](#claude-desktop-grok-build-cursor-vs-code)
 - [Update](#update)
 - [Coming from a manual install](#coming-from-a-manual-install)
 - [Uninstall](#uninstall)
 
 ## Plugin notes
 
-The plugin is a small Node script that downloads the release binary for your system on first
-start and checks its SHA-256. Without Node.js 18+ on your PATH the server shows as not
-connected; `/mcp` shows the state.
+The plugin is a Node script. On first start it downloads the release binary for your system
+(about 12 MB) and checks its SHA-256. In Codex the first message may have no file tools until
+that is done. If a newer version cannot be downloaded, the last one starts.
 
-Claude Code before 2.1.292 has no `--marketplace` flag. Use two commands there, in a terminal
-or as `/plugin ...` inside a session:
+Without Node.js 18+ on your PATH the server shows as not connected in `/mcp`.
 
-```bash
-claude plugin marketplace add dimitar-grigorov/mcp-file-tools
-claude plugin install mcp-file-tools@mcp-file-tools
-```
+Claude Code before 2.1.292 needs two commands:
+`claude plugin marketplace add dimitar-grigorov/mcp-file-tools`, then
+`claude plugin install mcp-file-tools@mcp-file-tools`.
 
-VS Code can also open the install dialog from this address:
-
-```text
-vscode://anthropic.claude-code/install-plugin?plugin=mcp-file-tools&marketplace=dimitar-grigorov/mcp-file-tools
-```
+In a VS Code extension before 2.1.353, type `/plugins`, add `dimitar-grigorov/mcp-file-tools`
+on the **Marketplaces** tab, then click **Install** on the **Plugins** tab.
 
 ## Download the binary
 
-Every client except the Claude Code and Codex plugins starts a binary that you download
-once. It has no runtime dependencies.
+Without a plugin, the client starts a binary that you download once.
 
 | Platform | Release asset | Suggested path |
 |----------|---------------|----------------|
@@ -69,66 +63,63 @@ Each release has a `checksums.txt` with the SHA-256 of every asset.
 For a machine without Node.js, or for folders outside the one you have open:
 
 ```powershell
-# Windows
+# Windows (PowerShell)
 claude mcp add --scope user file-tools -- "$env:LOCALAPPDATA\Programs\mcp-file-tools\mcp-file-tools.exe" "C:\Projects"
-```
 
-```bash
 # Linux / macOS
 claude mcp add --scope user file-tools -- ~/.local/bin/mcp-file-tools ~/Projects
 ```
 
-The Claude Code extension for VS Code and Cursor uses the same registration. To share it with
-a team, commit a `.mcp.json` in the project root instead:
+The VS Code extension uses the same registration. For a team, commit a `.mcp.json` in the
+project root; without `args` the server reaches the project. On Linux and macOS the command is
+`${HOME}/.local/bin/mcp-file-tools`.
 
 ```json
 {
   "mcpServers": {
-    "file-tools": {
-      "type": "stdio",
-      "command": "C:\\Users\\YOUR_NAME\\AppData\\Local\\Programs\\mcp-file-tools\\mcp-file-tools.exe",
-      "args": ["D:\\Projects", "D:\\Other\\Directory"]
-    }
+    "file-tools": { "command": "${LOCALAPPDATA}\\Programs\\mcp-file-tools\\mcp-file-tools.exe" }
   }
 }
 ```
 
 ## Codex without the plugin
 
-For the Codex IDE extension, which does not load plugins, or a machine without Node.js. The
-CLI, the app and the IDE extension share this registration:
+For a machine without Node.js, or for the Codex IDE extension, where OpenAI does not support
+plugins. The CLI, the app and the IDE extension share this registration:
 
 ```powershell
-# Windows
+# Windows (PowerShell)
 codex mcp add file-tools -- "$env:LOCALAPPDATA\Programs\mcp-file-tools\mcp-file-tools.exe"
-```
 
-```bash
 # Linux / macOS
 codex mcp add file-tools -- ~/.local/bin/mcp-file-tools
 ```
 
-Without a folder argument it reaches the folder you start Codex in; add folders at the end of
-the command to reach others.
+The server reaches the folder you start Codex in, or the folders you add to the command.
 
-## Gemini CLI
+<a id="gemini-cli"></a>
+
+## Gemini and Antigravity CLI
 
 ```bash
 gemini mcp add --scope user file-tools ~/.local/bin/mcp-file-tools ~/Projects
+agy mcp add file-tools ~/.local/bin/mcp-file-tools ~/Projects
 ```
 
-On Windows give the full path to the `.exe`. `gemini mcp list` shows whether it connected.
+`agy` is Antigravity CLI, which replaced Gemini CLI for personal Google accounts. On Windows
+give the full path to the `.exe`.
 
-## Claude Desktop, Cursor, VS Code
+<a id="claude-desktop-cursor-vs-code"></a>
+
+## Claude Desktop, Grok Build (Cursor), VS Code
 
 Add the server to the client's config file and restart the client:
 
 | Client | File |
 |---|---|
-| Claude Desktop, Windows | `%APPDATA%\Claude\claude_desktop_config.json` |
-| Claude Desktop, macOS | `~/Library/Application Support/Claude/claude_desktop_config.json` |
-| Cursor | `~/.cursor/mcp.json` |
-| VS Code (Copilot) | `.vscode/mcp.json`, with `servers` in place of `mcpServers` |
+| Claude Desktop | **Settings > Developer > Edit config** shows it |
+| Grok Build (formerly Cursor) | `~/.cursor/mcp.json` |
+| VS Code (Copilot) | `~/.copilot/mcp-config.json`; add `"tools": ["*"]` to the entry |
 
 ```json
 {
@@ -141,19 +132,18 @@ Add the server to the client's config file and restart the client:
 }
 ```
 
-On macOS and Linux the command is `/Users/YOUR_NAME/.local/bin/mcp-file-tools` or
-`/home/YOUR_NAME/.local/bin/mcp-file-tools`; `~` is not expanded here.
+On macOS and Linux give the full path of the binary too; `~` is not expanded here.
 
 ## Update
 
 The server checks for a newer release and says so in a tool response, with the steps for your
 install.
 
-- **Claude Code plugin:** the two commands in the
-  [README](../README.md#updating-the-plugin), with the full `plugin@marketplace` id. For
-  automatic updates run `/plugin` in a terminal session, open **Marketplaces**, select
-  `mcp-file-tools` and turn auto-update on; it is off by default for third-party marketplaces.
-- **Codex plugin:** `codex plugin marketplace upgrade mcp-file-tools`, then a new session.
+- **Claude Code plugin:** `claude plugin update mcp-file-tools@mcp-file-tools`, then a new
+  session. For automatic updates run `/plugin` in a terminal session, open **Marketplaces**,
+  select `mcp-file-tools` and turn auto-update on.
+- **Codex plugin:** updates by itself when Codex starts, unless a short `codex exec` ends first.
+  At once: `codex plugin marketplace upgrade mcp-file-tools`, then a new session.
 - **Downloaded binary:** close every client that uses it (the file is locked while it runs)
   and repeat the [download](#download-the-binary). The registration stays valid.
 - **Go:** run the same `go install` command again.
@@ -166,27 +156,31 @@ update exists it also reads that release's `CHANGELOG.md` from `raw.githubuserco
 
 ## Coming from a manual install
 
-Moving Claude Code from a registered binary to the plugin:
+Remove the registration, then install the plugin:
 
 ```bash
 claude mcp remove file-tools
 claude plugin install mcp-file-tools --marketplace dimitar-grigorov/mcp-file-tools
-# Old binary, once /mcp shows the plugin connected:
-#   Windows      Remove-Item "$env:LOCALAPPDATA\Programs\mcp-file-tools\mcp-file-tools.exe"
-#   Linux/macOS  rm ~/.local/bin/mcp-file-tools
 ```
 
-Tool names change too: `mcp__file-tools__*` becomes
-`mcp__plugin_mcp-file-tools_file-tools__*`, so update your permission rules, see
-[Auto-approving tools](extra.md#auto-approving-tools-in-claude-code).
+For Codex: `codex mcp remove file-tools`, then the [plugin commands](../README.md#codex).
+Delete the old binary once `/mcp` shows the plugin connected.
+
+Permission rules need the new names, see [Claude Code](extra.md#auto-approving-tools-in-claude-code)
+and [Codex](extra.md#auto-approving-tools-in-codex).
 
 ## Uninstall
 
 ```bash
-claude plugin uninstall mcp-file-tools   # the plugin
-claude mcp remove file-tools             # a manual install in Claude Code
-codex plugin remove mcp-file-tools@mcp-file-tools   # the Codex plugin
-codex mcp remove file-tools              # a manual install in Codex
+# Plugins. The marketplace has to go too, or Codex keeps asking GitHub for updates.
+claude plugin marketplace remove mcp-file-tools
+codex plugin remove mcp-file-tools@mcp-file-tools
+codex plugin marketplace remove mcp-file-tools
+
+# A binary you registered
+claude mcp remove file-tools
+codex mcp remove file-tools
 ```
 
-Then delete the binary, if you downloaded one.
+Then delete that binary and the `mcp-file-tools` folder in `~/.cache`, on Windows also in
+`%LOCALAPPDATA%`, on macOS in `~/Library/Caches`.
