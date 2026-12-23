@@ -330,3 +330,27 @@ func dirLink(t *testing.T, target, link string) {
 		t.Skipf("directory junctions are not supported in this environment: %v (%s)", err, output)
 	}
 }
+
+// git does not follow a symlinked .gitignore, and one could name a file outside the allowed directories.
+func TestWalkIgnoresSymlinkedGitignore(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	rules := filepath.Join(outside, "rules")
+	if err := os.WriteFile(rules, []byte("*.txt\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(rules, filepath.Join(root, ".gitignore")); err != nil {
+		t.Skipf("file symlinks are not supported in this environment: %v", err)
+	}
+	seen := false
+	opts := Options{AllowedDirs: security.ResolveAllowedDirs([]string{root}), RespectGitignore: true}
+	err := Walk(context.Background(), root, opts, func(e Entry) (Action, error) {
+		seen = seen || e.Name() == "a.txt"
+		return Continue, nil
+	})
+	if err != nil || !seen {
+		t.Errorf("a.txt seen = %v, err = %v", seen, err)
+	}
+}

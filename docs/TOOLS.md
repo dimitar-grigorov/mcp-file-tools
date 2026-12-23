@@ -11,7 +11,8 @@ part of a tree or search result from the model. Every other tool keeps the clien
 ## Gitignore
 
 `tree`, `search_files` and `grep_text_files` honour `.gitignore` files (nested ones too,
-full syntax: negation, anchoring, dir-only, `**`) and skip `.git`. Pass
+full syntax: negation, anchoring, dir-only, `**`) and skip `.git`. As in git, a symlinked
+`.gitignore` is not read, and letter case is ignored on Windows and macOS. Pass
 `respectGitignore: false` to see everything. Trees without a `.gitignore` are unaffected.
 
 ## Built-in name aliases
@@ -846,7 +847,8 @@ Returns every [supported encoding](#supported-encodings) with its name, aliases,
 ### list_allowed_directories
 
 Returns directories the server is allowed to access, normally the directory it was started
-in. If empty, add paths as args in config or set `MCP_FILE_TOOLS_ALLOWED_DIRS`.
+in. If empty, add paths as args in config or set `MCP_FILE_TOOLS_ALLOWED_DIRS`. A call for a
+path outside them fails with an error that names them.
 
 ### check_for_updates
 

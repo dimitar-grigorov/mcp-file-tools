@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `convert_encoding` reports `changed` correctly for a batch.
 - Plugin: the hook finds legacy text past the first 64 KB of a file, and also stops UTF-16BE and UTF-32, which the built-in tools cannot write.
 - Plugin: two first starts at once on Windows no longer fail.
+- `.gitignore` patterns ignore letter case on Windows and macOS, and a symlinked `.gitignore` is not read, as in git.
+- A workspace on a network share (`file://server/share`) is allowed under its real path on Windows.
+- "Access denied" names the allowed directories.
+- A file whose name really has outer spaces or quotes is used as given: `report.txt ` no longer means `report.txt` when both exist.
+- Named pipes no longer hang `tree` with `showEncoding`, `read_text_file` or `detect_encoding` on Linux and macOS.
 
 ## [4.7.0] - 2026-12-05
 

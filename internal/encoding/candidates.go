@@ -7,10 +7,10 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 	"slices"
 	"strings"
 
+	"github.com/dimitar-grigorov/mcp-file-tools/v4/internal/filesystem"
 	"github.com/wlynxg/chardet"
 )
 
@@ -65,16 +65,11 @@ func CandidatesFromSample(data []byte) []Candidate {
 
 // CandidatesFromFile ranks over the bytes the detector saw: all in "full" mode, samples otherwise.
 func CandidatesFromFile(path string, mode string) ([]Candidate, error) {
-	file, err := os.Open(path)
+	file, stat, err := filesystem.OpenRegular(path)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open file: %w", err)
 	}
 	defer file.Close()
-
-	stat, err := file.Stat()
-	if err != nil {
-		return nil, fmt.Errorf("failed to stat file: %w", err)
-	}
 
 	size := stat.Size()
 	if mode == "full" || size <= SmallFileThreshold {
@@ -95,15 +90,11 @@ func CandidatesFromFile(path string, mode string) ([]Candidate, error) {
 // CandidatesForUse ranks over the bytes DetectForUse decided on: the samples, or, when those hold only ASCII, the first chunks of the
 // file that hold anything else, as many as the samples would be.
 func CandidatesForUse(ctx context.Context, path string) ([]Candidate, error) {
-	file, err := os.Open(path)
+	file, stat, err := filesystem.OpenRegular(path)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open file: %w", err)
 	}
 	defer file.Close()
-	stat, err := file.Stat()
-	if err != nil {
-		return nil, fmt.Errorf("failed to stat file: %w", err)
-	}
 	size := stat.Size()
 	if size <= 3*ChunkSize {
 		data := make([]byte, size)

@@ -11,6 +11,22 @@ import (
 	"github.com/dimitar-grigorov/mcp-file-tools/v4/filetoolsserver/handler"
 )
 
+func TestFileURIToPath_UNC(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("UNC paths are Windows only")
+	}
+	for uri, want := range map[string]string{
+		"file://server/share/my%20proj":   `\\server\share\my proj`,
+		"file://wsl.localhost/Ubuntu/src": `\\wsl.localhost\Ubuntu\src`,
+		"file://localhost/C:/proj":        "C:/proj",
+		"file:///C:/proj":                 "C:/proj",
+	} {
+		if got := fileURIToPath(uri); got != want {
+			t.Errorf("fileURIToPath(%q) = %q, want %q", uri, got, want)
+		}
+	}
+}
+
 func TestUpdateAllowedDirectoriesFromRoots_ValidRoots(t *testing.T) {
 	// Create temp directories for testing
 	tempDir1 := t.TempDir()

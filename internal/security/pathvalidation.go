@@ -36,7 +36,7 @@ func ValidatePath(requestedPath string, allowedDirs []string) (string, error) {
 			normalized = normalizePath(absolute)
 		}
 		if !isPathWithinAllowedDirectories(normalized, allowedDirs) && !resolvesInside(absolute, allowedDirs) {
-			return "", fmt.Errorf("%w: %s", ErrPathDenied, absolute)
+			return "", deniedError(ErrPathDenied, absolute, allowedDirs)
 		}
 	}
 
@@ -52,15 +52,28 @@ func ValidatePath(requestedPath string, allowedDirs []string) (string, error) {
 
 	if !isPathWithinAllowedDirectories(normalizePath(resolvedPath), resolvedAllowedDirs) {
 		if exists {
-			return "", fmt.Errorf("%w: %s", ErrSymlinkDenied, resolvedPath)
+			return "", deniedError(ErrSymlinkDenied, resolvedPath, allowedDirs)
 		}
-		return "", fmt.Errorf("%w: %s", ErrParentDirDenied, filepath.Dir(resolvedPath))
+		return "", deniedError(ErrParentDirDenied, filepath.Dir(resolvedPath), allowedDirs)
 	}
 
 	if !exists {
 		return absolute, nil
 	}
 	return resolvedPath, nil
+}
+
+// maxListedDirs keeps the refusal short when a client grants many roots.
+const maxListedDirs = 5
+
+// deniedError names the allowed directories: a model told only "denied" retries or turns to the shell.
+func deniedError(reason error, path string, allowedDirs []string) error {
+	listed := allowedDirs[:min(len(allowedDirs), maxListedDirs)]
+	more := ""
+	if n := len(allowedDirs) - len(listed); n > 0 {
+		more = fmt.Sprintf(" and %d more (list_allowed_directories)", n)
+	}
+	return fmt.Errorf("%w: %s. Retrying will not help. Allowed: %s%s", reason, path, strings.Join(listed, ", "), more)
 }
 
 // ValidateEntryPath is ValidatePath for deleting or renaming the entry itself, so a symlink is not followed to its target.
@@ -84,7 +97,10 @@ func ValidateEntryPath(requestedPath string, allowedDirs []string) (string, erro
 }
 
 func absolutePath(requestedPath string) (string, error) {
-	expanded := expandHome(Unquote(requestedPath))
+	if trimmed := Unquote(requestedPath); trimmed != requestedPath && !existsAsGiven(requestedPath) {
+		requestedPath = trimmed
+	}
+	expanded := expandHome(requestedPath)
 	if filepath.IsAbs(expanded) {
 		return filepath.Clean(expanded), nil
 	}
@@ -93,6 +109,16 @@ func absolutePath(requestedPath string) (string, error) {
 		return "", fmt.Errorf("failed to get current directory: %w", err)
 	}
 	return filepath.Clean(filepath.Join(cwd, expanded)), nil
+}
+
+// existsAsGiven reports a name that really has the outer spaces or quotes: trimmed, "report.txt " would delete report.txt.
+func existsAsGiven(path string) bool {
+	// Windows itself drops trailing spaces, so there such a name finds the trimmed file.
+	if runtime.GOOS == "windows" && strings.HasSuffix(path, " ") {
+		return false
+	}
+	_, err := os.Lstat(expandHome(path))
+	return err == nil
 }
 
 // IsPathSafeResolved checks if a path (after resolving links) is within pre-resolved allowed dirs.

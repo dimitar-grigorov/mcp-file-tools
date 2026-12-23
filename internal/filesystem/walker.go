@@ -119,10 +119,10 @@ func walkDir(ctx context.Context, dir, relDir string, depth int, opts Options, i
 // maxGitignoreBytes is far past any real .gitignore; a bigger file is not one.
 const maxGitignoreBytes = 1 << 20
 
-// readGitignore reads only a regular file, since a FIFO named .gitignore would block the walk.
+// readGitignore reads only a regular file: a FIFO would block the walk, and a symlink, which git does not follow either, may leave the allowed directories.
 func readGitignore(dir string) []byte {
 	path := filepath.Join(dir, ".gitignore")
-	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() || info.Size() > maxGitignoreBytes {
+	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() || info.Size() > maxGitignoreBytes {
 		return nil
 	}
 	data, _ := os.ReadFile(path)

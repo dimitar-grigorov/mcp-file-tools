@@ -3,7 +3,10 @@
 
 package handler
 
-import "github.com/dimitar-grigorov/mcp-file-tools/v4/internal/errkind"
+import (
+	"github.com/dimitar-grigorov/mcp-file-tools/v4/internal/errkind"
+	"github.com/dimitar-grigorov/mcp-file-tools/v4/internal/filesystem"
+)
 
 // Sentinel errors for handler operations.
 // Match with errors.Is(); the attached Kind is what mapOperationError classifies on.
@@ -35,7 +38,7 @@ var (
 	// ErrBinaryFile is returned by the text tools for a file whose decoded head holds a NUL.
 	ErrBinaryFile = errkind.New(errkind.InvalidInput, "looks like a binary file, not text")
 
-	ErrNotRegularFile = errkind.New(errkind.Filesystem, "not a regular file")
+	ErrNotRegularFile = filesystem.ErrNotRegularFile
 )
 
 // Edit operation errors

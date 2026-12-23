@@ -7,7 +7,6 @@ import (
 	"bufio"
 	"context"
 	"io"
-	"os"
 	"strings"
 
 	"github.com/dimitar-grigorov/mcp-file-tools/v4/internal/encoding"
@@ -96,7 +95,7 @@ func (h *Handler) HandleDetectLineEndings(ctx context.Context, req *mcp.CallTool
 		return errorResult(err.Error()), DetectLineEndingsOutput{}, nil
 	}
 
-	f, err := os.Open(v.Path)
+	f, _, err := openRegular(v.Path)
 	if err != nil {
 		return errorResult("failed to open file: " + err.Error()), DetectLineEndingsOutput{}, nil
 	}

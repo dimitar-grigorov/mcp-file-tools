@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/url"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -88,6 +89,10 @@ func fileURIToPath(uri string) string {
 	}
 
 	path := parsed.Path
+	// file://server/share is \\server\share; without the host a local \share would be granted instead.
+	if host := parsed.Host; runtime.GOOS == "windows" && host != "" && !strings.EqualFold(host, "localhost") && !strings.Contains(host, ":") {
+		return filepath.FromSlash("//" + host + path)
+	}
 	// Windows: url.Parse turns file:///C:/path into /C:/path — strip the leading slash
 	if runtime.GOOS == "windows" && len(path) >= 3 && path[0] == '/' && path[2] == ':' {
 		path = path[1:]

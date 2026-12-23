@@ -10,32 +10,18 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"os"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/dimitar-grigorov/mcp-file-tools/v4/internal/encoding"
+	"github.com/dimitar-grigorov/mcp-file-tools/v4/internal/filesystem"
 	"github.com/dimitar-grigorov/mcp-file-tools/v4/internal/textstream"
 )
 
 // Shared by every tool that reads file content: one streamed pass instead of the file in memory.
 
-// openRegular opens path for reading; a FIFO or device would block or never end, so only regular files pass.
-func openRegular(path string) (*os.File, os.FileInfo, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, nil, fmt.Errorf("%s is %w", path, ErrNotRegularFile)
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, nil, err
-	}
-	return f, info, nil
-}
+var openRegular = filesystem.OpenRegular
 
 func binaryFileError(path, encodingName string) error {
 	return fmt.Errorf("%s %w: it has NUL characters in its first 8 KB read as %s. If it is UTF-16 or UTF-32 text without a BOM, pass encoding",

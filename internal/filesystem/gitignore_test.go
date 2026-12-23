@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"testing"
 
@@ -126,5 +127,26 @@ func TestWalkRespectsGitignore(t *testing.T) {
 	all := collect(false)
 	if len(all) != 8 {
 		t.Fatalf("respect=false files = %v, want 8 entries", all)
+	}
+}
+
+// git sets core.ignorecase on Windows and macOS, and folds ASCII letters only.
+func TestGitignoreCase(t *testing.T) {
+	stack := ignoreStack{{patterns: parseGitignore([]byte("*.dcu\n__history/\n/Build/*.LOG\nж.txt\n"))}}
+	folds := runtime.GOOS == "windows" || runtime.GOOS == "darwin"
+	for _, tc := range []struct {
+		rel   string
+		isDir bool
+		want  bool
+	}{
+		{"Unit1.dcu", false, true},
+		{"Unit1.DCU", false, folds},
+		{"src/__History", true, folds},
+		{"build/a.log", false, folds},
+		{"Ж.txt", false, false},
+	} {
+		if got := stack.Ignored(tc.rel, tc.isDir); got != tc.want {
+			t.Errorf("Ignored(%q) = %v, want %v", tc.rel, got, tc.want)
+		}
 	}
 }

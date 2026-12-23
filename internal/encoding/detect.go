@@ -8,11 +8,11 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/dimitar-grigorov/mcp-file-tools/v4/internal/filesystem"
 	"github.com/wlynxg/chardet"
 	"golang.org/x/text/encoding/charmap"
 )
@@ -108,16 +108,11 @@ func BOMSize(charset string) int {
 
 // DetectFromFile detects encoding via streaming I/O; modes: sample (~384KB), chunked, full.
 func DetectFromFile(path string, mode string) (DetectionResult, error) {
-	file, err := os.Open(path)
+	file, stat, err := filesystem.OpenRegular(path)
 	if err != nil {
 		return DetectionResult{}, fmt.Errorf("failed to open file: %w", err)
 	}
 	defer file.Close()
-
-	stat, err := file.Stat()
-	if err != nil {
-		return DetectionResult{}, fmt.Errorf("failed to stat file: %w", err)
-	}
 
 	return detectFromReader(file, stat.Size(), mode)
 }
@@ -289,15 +284,11 @@ func DetectSample(data []byte) (DetectionResult, bool) {
 
 // DetectForUse is the detection every tool goes by before it reads or writes a file, so that they agree on it.
 func DetectForUse(ctx context.Context, path string) (DetectionResult, error) {
-	file, err := os.Open(path)
+	file, stat, err := filesystem.OpenRegular(path)
 	if err != nil {
 		return DetectionResult{}, fmt.Errorf("failed to open file: %w", err)
 	}
 	defer file.Close()
-	stat, err := file.Stat()
-	if err != nil {
-		return DetectionResult{}, fmt.Errorf("failed to stat file: %w", err)
-	}
 	result, _, err := DetectSampleFromFile(ctx, file, stat.Size())
 	return result, err
 }

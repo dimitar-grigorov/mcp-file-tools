@@ -6,11 +6,13 @@ package encoding
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/dimitar-grigorov/mcp-file-tools/v4/internal/filesystem"
 	"golang.org/x/text/encoding/charmap"
 )
 
@@ -547,5 +549,19 @@ func TestDetectSampleFromFile_CharacterAcrossASampleBoundary(t *testing.T) {
 	}
 	if result.Charset != "utf-8" || !valid {
 		t.Errorf("got %q (valid utf-8: %v), want utf-8", result.Charset, valid)
+	}
+}
+
+// Checked before the open, which on a FIFO would never return.
+func TestDetectRefusesNonRegularFiles(t *testing.T) {
+	dir := t.TempDir()
+	_, fromFile := DetectFromFile(dir, "sample")
+	_, forUse := DetectForUse(context.Background(), dir)
+	_, candidatesFrom := CandidatesFromFile(dir, "sample")
+	_, candidatesFor := CandidatesForUse(context.Background(), dir)
+	for i, err := range []error{fromFile, forUse, candidatesFrom, candidatesFor} {
+		if !errors.Is(err, filesystem.ErrNotRegularFile) {
+			t.Errorf("call %d: %v, want ErrNotRegularFile", i, err)
+		}
 	}
 }

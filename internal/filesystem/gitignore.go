@@ -5,8 +5,25 @@ package filesystem
 
 import (
 	"path"
+	"runtime"
 	"strings"
 )
+
+// foldCase follows git, which sets core.ignorecase on the systems whose file names ignore case.
+const foldCase = runtime.GOOS == "windows" || runtime.GOOS == "darwin"
+
+// foldName lowercases ASCII letters only, as git does.
+func foldName(s string) string {
+	if !foldCase {
+		return s
+	}
+	return strings.Map(func(r rune) rune {
+		if 'A' <= r && r <= 'Z' {
+			return r + ('a' - 'A')
+		}
+		return r
+	}, s)
+}
 
 // ignorePattern is one parsed .gitignore line.
 type ignorePattern struct {
@@ -56,7 +73,7 @@ func parseGitignore(data []byte) []ignorePattern {
 			continue
 		}
 		// Git negates a class with "[!x]", path.Match only with "[^x]".
-		p.segs = strings.Split(strings.ReplaceAll(line, "[!", "[^"), "/")
+		p.segs = strings.Split(foldName(strings.ReplaceAll(line, "[!", "[^")), "/")
 		out = append(out, p)
 	}
 	return out
@@ -70,7 +87,7 @@ func (s ignoreStack) Ignored(relPath string, isDir bool) bool {
 		if scope.relDir != "" {
 			rel = strings.TrimPrefix(relPath, scope.relDir+"/")
 		}
-		segs := strings.Split(rel, "/")
+		segs := strings.Split(foldName(rel), "/")
 		for _, p := range scope.patterns {
 			if p.dirOnly && !isDir {
 				continue

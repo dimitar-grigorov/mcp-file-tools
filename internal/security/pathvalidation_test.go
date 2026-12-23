@@ -5,9 +5,11 @@ package security
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -703,5 +705,66 @@ func TestNormalizeAllowedDir_StrayQuote(t *testing.T) {
 	}
 	if got, err := NormalizeAllowedDir(dir + `"`); err != nil || got != want {
 		t.Errorf("got %q, %v; want %q", got, err, want)
+	}
+}
+
+// Trimming is a courtesy to models; it must not turn one existing file into another.
+func TestValidatePath_PrefersTheNameAsGiven(t *testing.T) {
+	dir, err := NormalizeAllowedDir(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	names := []string{" report.txt", "'report.txt'"}
+	if runtime.GOOS != "windows" {
+		names = append(names, "report.txt ")
+	}
+	for _, name := range append([]string{"report.txt"}, names...) {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range names {
+		for _, validate := range []func(string, []string) (string, error){ValidatePath, ValidateEntryPath} {
+			if got, err := validate(name, []string{dir}); err != nil || filepath.Base(got) != name {
+				t.Errorf("%q resolved to %q, %v", name, got, err)
+			}
+			if err := os.Rename(name, "moved"); err != nil {
+				t.Fatal(err)
+			}
+			// Without such a file the padding is a model's, as before.
+			if got, err := validate(name, []string{dir}); err != nil || filepath.Base(got) != "report.txt" {
+				t.Errorf("padded %q resolved to %q, %v", name, got, err)
+			}
+			if err := os.Rename("moved", name); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// On Windows a trailing space never reaches the file system.
+	if got, err := ValidateEntryPath(filepath.Join(dir, "report.txt")+" ", []string{dir}); runtime.GOOS == "windows" && (err != nil || filepath.Base(got) != "report.txt") {
+		t.Errorf("trailing space on Windows: %q, %v", got, err)
+	}
+}
+
+func TestValidatePath_DenialNamesTheAllowedDirs(t *testing.T) {
+	allowed, outside := t.TempDir(), t.TempDir()
+	_, err := ValidatePath(filepath.Join(outside, "a.txt"), []string{allowed})
+	if !errors.Is(err, ErrPathDenied) {
+		t.Fatalf("got %v", err)
+	}
+	for _, want := range []string{ErrPathDenied.Error() + ": ", "Retrying will not help", allowed} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("%q does not say %q", err, want)
+		}
+	}
+
+	many := make([]string, 8)
+	for i := range many {
+		many[i] = filepath.Join(allowed, fmt.Sprint("d", i))
+	}
+	_, err = ValidatePath(filepath.Join(outside, "a.txt"), many)
+	if msg := err.Error(); !strings.Contains(msg, "and 3 more") || strings.Contains(msg, many[5]) {
+		t.Errorf("a long list is not cut: %s", msg)
 	}
 }

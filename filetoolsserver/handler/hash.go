@@ -26,7 +26,7 @@ func contentHash(data []byte) string {
 
 // fileContentHash hashes a file by streaming it, so a large file costs no memory.
 func fileContentHash(path string) (string, error) {
-	f, err := os.Open(path)
+	f, _, err := openRegular(path)
 	if err != nil {
 		return "", err
 	}
