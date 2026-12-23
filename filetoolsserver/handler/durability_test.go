@@ -6,10 +6,13 @@ package handler
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The backup must be a copy: renaming the original away leaves a window where a crash loses the file.
@@ -392,5 +395,46 @@ func TestHandleDeleteAndMove_ActOnSymlinkNotTarget(t *testing.T) {
 	}
 	if data, err := os.ReadFile(target); err != nil || string(data) != "target" {
 		t.Errorf("target = %q, err = %v; want it untouched", data, err)
+	}
+}
+
+// Windows refuses to rename over a file another program has open; the write waits, but must not erase what that program saves.
+func TestRenameOverWaitsButKeepsAnotherProgramsSave(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("elsewhere an open file does not stop a rename")
+	}
+	for _, saves := range []bool{false, true} {
+		dir := t.TempDir()
+		path, temp := filepath.Join(dir, "a.txt"), filepath.Join(dir, "a.tmp")
+		if err := errors.Join(os.WriteFile(path, []byte("old"), 0644), os.WriteFile(temp, []byte("ours"), 0644)); err != nil {
+			t.Fatal(err)
+		}
+		other, err := os.OpenFile(path, os.O_RDWR, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() {
+			time.Sleep(60 * time.Millisecond)
+			var err error
+			if saves {
+				_, err = other.WriteString("their save")
+			}
+			done <- errors.Join(err, other.Close())
+		}()
+		renameErr := renameOver(temp, path)
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if saves && (renameErr == nil || string(got) != "their save") {
+			t.Errorf("the other program's save is gone: err=%v content=%q", renameErr, got)
+		}
+		if !saves && (renameErr != nil || string(got) != "ours") {
+			t.Errorf("a file only held for a moment should be written: err=%v content=%q", renameErr, got)
+		}
 	}
 }

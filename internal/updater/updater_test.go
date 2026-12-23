@@ -5,6 +5,9 @@ package updater
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -93,6 +96,12 @@ func TestUpdateStepsPerInstall(t *testing.T) {
 			notWant: []string{"re-download"},
 		},
 		{
+			name:    "codex plugin gets codex commands only",
+			env:     install.Env{Client: install.Codex, Method: install.Plugin},
+			want:    []string{"codex plugin marketplace upgrade mcp-file-tools"},
+			notWant: []string{"re-download", "claude plugin", "Claude Code"},
+		},
+		{
 			name:    "codex never hears about Claude Code",
 			env:     install.Env{Client: install.Codex, Method: install.Manual},
 			want:    []string{"re-download", "Codex"},
@@ -131,5 +140,30 @@ func TestUpdateStepsPerInstall(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Released binaries keep pointing at these README anchors, so a reworded heading must not drop them.
+func TestUpdateStepsLinkToRealReadmeAnchors(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	readme := string(data)
+	anchor := regexp.MustCompile(regexp.QuoteMeta(RepoURL) + `#([a-z0-9-]+)`)
+	for _, env := range []install.Env{
+		{Client: install.ClaudeCode, Method: install.Plugin},
+		{Client: install.Codex, Method: install.Plugin},
+		{Client: install.ClaudeCode, Method: install.Manual, RootsOnly: true},
+	} {
+		links := anchor.FindAllStringSubmatch(updateSteps(env), -1)
+		if len(links) == 0 {
+			t.Errorf("%+v: no README link in the steps", env)
+		}
+		for _, m := range links {
+			if !strings.Contains(readme, `<a id="`+m[1]+`"></a>`) {
+				t.Errorf("README has no <a id=%q></a>", m[1])
+			}
+		}
 	}
 }

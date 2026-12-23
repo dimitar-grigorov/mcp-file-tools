@@ -80,6 +80,7 @@ func (h *Handler) HandleEditFile(ctx context.Context, req *mcp.CallToolRequest, 
 	if !v.Ok() {
 		return v.Result, EditFileOutput{}, nil
 	}
+	defer h.fileLocks.lock(v.Path)()
 
 	originalMode := getFileMode(v.Path)
 

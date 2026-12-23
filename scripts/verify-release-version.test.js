@@ -6,13 +6,18 @@ const test = require('node:test');
 
 const { verifyReleaseVersion } = require('./verify-release-version');
 
-// Throwaway repo root with just the two version files.
-function fixture(t, pluginVersion, marketplaceVersion) {
+// Throwaway repo root with just the version files.
+function fixture(t, pluginVersion, marketplaceVersion, codexVersion = pluginVersion) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-file-tools-version-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
   fs.mkdirSync(path.join(root, 'plugin', '.claude-plugin'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'plugin', '.codex-plugin'), { recursive: true });
   fs.mkdirSync(path.join(root, '.claude-plugin'), { recursive: true });
+  fs.writeFileSync(
+    path.join(root, 'plugin', '.codex-plugin', 'plugin.json'),
+    JSON.stringify({ name: 'mcp-file-tools', version: codexVersion }),
+  );
   fs.writeFileSync(
     path.join(root, 'plugin', '.claude-plugin', 'plugin.json'),
     JSON.stringify({ name: 'mcp-file-tools', version: pluginVersion }),
@@ -58,6 +63,14 @@ test('rejects plugin/marketplace drift', (t) => {
   assert.throws(
     () => verifyReleaseVersion('v1.8.0', root),
     /marketplace version 1\.7\.3 does not match plugin version 1\.8\.0/,
+  );
+});
+
+test('rejects a Codex manifest left behind', (t) => {
+  const root = fixture(t, '1.8.0', '1.8.0', '1.7.3');
+  assert.throws(
+    () => verifyReleaseVersion('v1.8.0', root),
+    /Codex plugin version 1\.7\.3 does not match plugin version 1\.8\.0/,
   );
 });
 

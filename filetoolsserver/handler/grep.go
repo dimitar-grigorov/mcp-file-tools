@@ -149,12 +149,20 @@ func (h *Handler) HandleGrep(ctx context.Context, req *mcp.CallToolRequest, inpu
 	case outputModeFiles:
 		opts.perFileLimit = 1 // stop reading the moment the file qualifies
 	}
-	files := h.collectFiles(ctx, input.Paths, includes, excludes, gitignoreDefault(input.RespectGitignore))
+	files, skipped := h.collectFiles(ctx, input.Paths, includes, excludes, gitignoreDefault(input.RespectGitignore))
+	// Without this a mistyped path reads as "not found anywhere".
+	if len(skipped) == len(input.Paths) {
+		return errorResult("nothing was searched: " + strings.Join(skipped, "; ")), GrepOutput{}, nil
+	}
+	hint := encodingHint
+	if len(skipped) > 0 {
+		hint = strings.TrimSpace(hint + " Not searched: " + strings.Join(skipped, "; ") + ".")
+	}
 	if len(files) == 0 {
-		return &mcp.CallToolResult{}, GrepOutput{Matches: []GrepMatch{}, FilesSearched: 0, Hint: encodingHint}, nil
+		return &mcp.CallToolResult{}, GrepOutput{Matches: []GrepMatch{}, FilesSearched: 0, Hint: hint}, nil
 	}
 	output := h.searchFiles(ctx, files, opts, maxMatches, offset)
-	output.Hint = encodingHint
+	output.Hint = hint
 	if output.Truncated {
 		output.NextOffset = offset + maxMatches
 	}
@@ -197,22 +205,28 @@ func namePatternError(patterns []string, caseSensitive *bool, err error) string 
 	return fmt.Sprintf("invalid regex pattern: %v", err)
 }
 
-func (h *Handler) collectFiles(ctx context.Context, paths, includes, excludes []string, gitignore bool) []string {
-	var files []string
+// collectFiles lists the files to search, and names each given path that could not be searched, with the reason.
+func (h *Handler) collectFiles(ctx context.Context, paths, includes, excludes []string, gitignore bool) (files, skipped []string) {
 	seen := make(map[string]bool)
 	allowedDirs := h.ResolvedAllowedDirs()
 	for _, path := range paths {
 		select {
 		case <-ctx.Done():
-			return files
+			return files, skipped
 		default:
 		}
 		v := h.ValidatePath(path)
 		if !v.Ok() {
+			skipped = append(skipped, fmt.Sprintf("%s (%v)", path, v.Err))
 			continue
 		}
 		info, err := os.Stat(v.Path)
+		if os.IsNotExist(err) {
+			skipped = append(skipped, path+" (does not exist)")
+			continue
+		}
 		if err != nil {
+			skipped = append(skipped, fmt.Sprintf("%s (%v)", path, err))
 			continue
 		}
 		if info.IsDir() {
@@ -239,7 +253,7 @@ func (h *Handler) collectFiles(ctx context.Context, paths, includes, excludes []
 			files = append(files, v.Path)
 		}
 	}
-	return files
+	return files, skipped
 }
 
 // expandBasenameGlobs expands {a,b} alternatives and drops a leading "**/", which models send out of habit.

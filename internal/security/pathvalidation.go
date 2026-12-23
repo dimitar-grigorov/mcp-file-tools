@@ -84,7 +84,7 @@ func ValidateEntryPath(requestedPath string, allowedDirs []string) (string, erro
 }
 
 func absolutePath(requestedPath string) (string, error) {
-	expanded := expandHome(unquote(requestedPath))
+	expanded := expandHome(Unquote(requestedPath))
 	if filepath.IsAbs(expanded) {
 		return filepath.Clean(expanded), nil
 	}
@@ -258,8 +258,8 @@ func expandHome(path string) string {
 	return path
 }
 
-// unquote strips a model's wrapping quotes on input only; trimming resolved paths let "work'" pass as "work".
-func unquote(p string) string {
+// Unquote strips a model's wrapping quotes on input only; trimming resolved paths let "work'" pass as "work".
+func Unquote(p string) string {
 	p = strings.TrimSpace(p)
 	if len(p) >= 2 && (p[0] == '"' || p[0] == '\'') && p[len(p)-1] == p[0] {
 		p = strings.TrimSpace(p[1 : len(p)-1])

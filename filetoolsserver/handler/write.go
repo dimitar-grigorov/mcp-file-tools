@@ -17,6 +17,7 @@ func (h *Handler) HandleWriteFile(ctx context.Context, req *mcp.CallToolRequest,
 	if !v.Ok() {
 		return v.Result, WriteFileOutput{}, nil
 	}
+	defer h.fileLocks.lock(v.Path)()
 
 	// Resolve the BOM policy before anything mutates the file
 	policy, err := parseBOMPolicy(input.BOM)
@@ -101,8 +102,11 @@ func (h *Handler) HandleWriteFile(ctx context.Context, req *mcp.CallToolRequest,
 	output.Message = fmt.Sprintf("Successfully wrote %d bytes to %s (%s)", len(contentToWrite), input.Path, detail)
 	if eolNormalized != "" {
 		output.LineEndings = eolNormalized
-		output.Message += fmt.Sprintf(" Content was normalised to %s to match the file — send %s next time.",
-			strings.ToUpper(eolNormalized), strings.ToUpper(eolNormalized))
+		// A caller that named the style got what it asked for.
+		if eolPolicy != LineEndingCRLF && eolPolicy != LineEndingLF {
+			output.Message += fmt.Sprintf(" Content was normalised to %s to match the file — send %s next time.",
+				strings.ToUpper(eolNormalized), strings.ToUpper(eolNormalized))
+		}
 	}
 	if encodingFrom == encodingFromDefault {
 		output.Message += h.utf8TransitionNotice()

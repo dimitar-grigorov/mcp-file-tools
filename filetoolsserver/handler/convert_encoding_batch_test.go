@@ -243,3 +243,26 @@ func TestConvertEncoding_SinglePathStillErrorsHard(t *testing.T) {
 		}
 	}
 }
+
+// The top-level flag stayed false while every file in the batch was converted.
+func TestConvertEncodingBatchReportsChanged(t *testing.T) {
+	dir := t.TempDir()
+	h := NewHandler([]string{dir})
+	path := filepath.Join(dir, "a.txt")
+	if err := os.WriteFile(path, []byte("Привет мир"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []bool{true, false} { // the second run finds nothing to do
+		from := "utf-8"
+		if !want {
+			from = "cp1251"
+		}
+		res, out, err := h.HandleConvertEncoding(context.Background(), nil, ConvertEncodingInput{Paths: []string{path}, From: from, To: "cp1251"})
+		if err != nil || res.IsError {
+			t.Fatalf("convert failed: %v %+v", err, res)
+		}
+		if out.Changed != want {
+			t.Errorf("changed=%v, want %v: %s", out.Changed, want, out.Message)
+		}
+	}
+}

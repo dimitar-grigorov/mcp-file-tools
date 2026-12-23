@@ -95,6 +95,7 @@ func (h *Handler) HandleConvertEncoding(ctx context.Context, req *mcp.CallToolRe
 	}
 	output.Results = results
 	output.SuccessCount = changed + unchanged
+	output.Changed = changed > 0
 
 	verb := "converted"
 	if input.DryRun {
@@ -119,6 +120,7 @@ func (h *Handler) convertOne(ctx context.Context, path string, input ConvertEnco
 		res.Error = v.Err.Error()
 		return res
 	}
+	defer h.fileLocks.lock(v.Path)()
 
 	originalMode := getFileMode(v.Path)
 

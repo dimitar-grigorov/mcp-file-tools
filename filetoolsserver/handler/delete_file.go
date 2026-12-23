@@ -17,6 +17,8 @@ func (h *Handler) HandleDeleteFile(ctx context.Context, req *mcp.CallToolRequest
 	if !v.Ok() {
 		return v.Result, DeleteFileOutput{}, nil
 	}
+	// An edit under way would bring the deleted file back.
+	defer h.fileLocks.lock(v.Path)()
 
 	info, err := os.Stat(v.Path)
 	if os.IsNotExist(err) {

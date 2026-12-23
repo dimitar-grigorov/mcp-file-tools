@@ -26,6 +26,7 @@ type Handler struct {
 	baseDirs    []string // immutable startup baseline; always allowed
 	allowedDirs []string
 	mu          sync.RWMutex
+	fileLocks   pathLocks // held by every tool that rewrites a file
 
 	explicitDirs bool // baseline was user-configured, not derived from the working directory
 

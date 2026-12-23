@@ -3,7 +3,7 @@
 //   node scripts/bump-version.js 1.7.4
 // plugin.json is the source of truth. run.js reads it at runtime, and server.json
 // is generated in CI from server.template.json, so neither is touched here --
-// only plugin.json and the marketplace catalog entry.
+// only the two plugin.json files (Claude Code and Codex) and the marketplace catalog entry.
 
 const fs = require('fs');
 const path = require('path');
@@ -13,6 +13,7 @@ const root = path.resolve(__dirname, '..');
 // Each target: file + a regex whose first capture group is the version to replace.
 const targets = [
   { file: 'plugin/.claude-plugin/plugin.json',      re: /("version":\s*")([^"]+)(")/ },
+  { file: 'plugin/.codex-plugin/plugin.json',       re: /("version":\s*")([^"]+)(")/ },
   { file: '.claude-plugin/marketplace.json',        re: /("version":\s*")([^"]+)(")/ },
 ];
 

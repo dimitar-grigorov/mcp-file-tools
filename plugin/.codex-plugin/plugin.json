@@ -1,0 +1,32 @@
+{
+  "name": "mcp-file-tools",
+  "description": "Filesystem MCP server for non-UTF-8 text: reads and writes 45 encodings (CP1251, CP1252, KOI8-R, ISO-8859, DOS code pages, UTF-16/32, GBK/Big5/Shift_JIS), keeping each file's encoding, BOM and line endings intact.",
+  "version": "4.7.0",
+  "author": {
+    "name": "Dimitar Grigorov",
+    "url": "https://github.com/dimitar-grigorov/mcp-file-tools"
+  },
+  "homepage": "https://github.com/dimitar-grigorov/mcp-file-tools",
+  "license": "GPL-3.0",
+  "hooks": { "hooks": {} },
+  "mcpServers": {
+    "file-tools": {
+      "command": "node",
+      "args": [
+        "-e",
+        "const fs=require('fs'),path=require('path');const home=path.resolve(process.env.CODEX_HOME||path.join(require('os').homedir(),'.codex'));const dir=path.join(home,'plugins','cache','mcp-file-tools','mcp-file-tools');const newest=fs.readdirSync(dir).filter(v=>fs.existsSync(path.join(dir,v,'bin','run.js'))).sort((a,b)=>a.localeCompare(b,'en',{numeric:true})).pop();if(!newest)throw new Error('no mcp-file-tools plugin in '+dir);require(path.join(dir,newest,'bin','run.js'))"
+      ],
+      "env_vars": [
+        "CODEX_HOME",
+        "MCP_DEFAULT_ENCODING",
+        "MCP_DEFAULT_LINE_ENDINGS",
+        "MCP_DETECTION_CANDIDATES",
+        "MCP_FILE_TOOLS_ALLOWED_DIRS",
+        "MCP_FILE_TOOLS_NO_CWD_FALLBACK",
+        "MCP_LOG_LEVEL",
+        "MCP_NO_UPDATE_CHECK"
+      ],
+      "startup_timeout_sec": 60
+    }
+  }
+}

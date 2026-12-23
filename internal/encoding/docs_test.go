@@ -39,6 +39,7 @@ var encodingCountDocs = []string{
 	"README.md",
 	filepath.Join(".claude-plugin", "marketplace.json"),
 	filepath.Join("plugin", ".claude-plugin", "plugin.json"),
+	filepath.Join("plugin", ".codex-plugin", "plugin.json"),
 }
 
 var encodingCountClaim = regexp.MustCompile(`(\d+) encodings`)
@@ -68,9 +69,9 @@ func TestDocsStateTheRealEncodingCount(t *testing.T) {
 	}
 }
 
-// Two hand-edited copies of one listing; only a match makes them one text.
+// Three hand-edited copies of one listing; only a match makes them one text.
 func TestPluginDescriptionsMatch(t *testing.T) {
-	var plugin struct {
+	var plugin, codex struct {
 		Description string `json:"description"`
 	}
 	var marketplace struct {
@@ -80,7 +81,13 @@ func TestPluginDescriptionsMatch(t *testing.T) {
 		} `json:"plugins"`
 	}
 	readJSON(t, filepath.Join("plugin", ".claude-plugin", "plugin.json"), &plugin)
+	readJSON(t, filepath.Join("plugin", ".codex-plugin", "plugin.json"), &codex)
 	readJSON(t, filepath.Join(".claude-plugin", "marketplace.json"), &marketplace)
+
+	if codex.Description != plugin.Description {
+		t.Errorf("the Codex and Claude Code manifests describe the plugin differently:\n  codex:  %s\n  claude: %s",
+			codex.Description, plugin.Description)
+	}
 
 	for _, entry := range marketplace.Plugins {
 		if entry.Name != "mcp-file-tools" {

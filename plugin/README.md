@@ -1,24 +1,9 @@
-# mcp-file-tools (Claude Code plugin)
+# mcp-file-tools (Claude Code and Codex plugin)
 
-Installs the [`mcp-file-tools`](https://github.com/dimitar-grigorov/mcp-file-tools)
-MCP server into Claude Code via `/plugin install`.
-
-The server provides filesystem operations on text that isn't UTF-8: it auto-detects legacy
-charsets (CP1251, CP1252, KOI8-R, ISO-8859, UTF-16, GBK/GB18030, ...), hands Claude UTF-8,
-and writes back in the file's original encoding with BOM and line endings intact. The
-[full list](https://github.com/dimitar-grigorov/mcp-file-tools#supported-encodings) is in
-the main README.
-
-## Install
-
-```bash
-claude plugin marketplace add dimitar-grigorov/mcp-file-tools
-claude plugin install mcp-file-tools
-```
-
-Inside a session: `/plugin marketplace add …` and `/plugin install …`. Coming from a
-manual `claude mcp add` install, remove that entry first — see
-[Coming from a manual install](https://github.com/dimitar-grigorov/mcp-file-tools#coming-from-a-manual-install).
+Installs the [`mcp-file-tools`](https://github.com/dimitar-grigorov/mcp-file-tools) MCP server:
+file operations on text that isn't UTF-8, keeping each file's encoding, BOM and line endings.
+Install and update commands are in the
+[main README](https://github.com/dimitar-grigorov/mcp-file-tools#installation).
 
 ## Bundled skill
 
@@ -34,7 +19,7 @@ UTF-8 and names the matching tool here. UTF-8 and binary files pass untouched.
 
 ## How it works
 
-`.mcp.json` declares one MCP server (`file-tools`) launched as
+In Claude Code `.mcp.json` declares one MCP server (`file-tools`) launched as
 `node ${CLAUDE_PLUGIN_ROOT}/bin/run.js`. On first launch the script downloads the
 pinned release binary for your OS/arch, verifies its SHA-256 against the release
 `checksums.txt`, caches it, then hands stdio to it. Later launches reuse the cache.
@@ -42,23 +27,14 @@ pinned release binary for your OS/arch, verifies its SHA-256 against the release
 No directory configuration is needed: the server allows the folder Claude Code was
 started in. `MCP_FILE_TOOLS_ALLOWED_DIRS` replaces it with the folders you list.
 
+In Codex `.codex-plugin/plugin.json` does the same. Codex has no variable for the plugin folder in
+this format, so its entry finds `bin/run.js` in the Codex plugin cache. It also passes on only the
+environment variables listed in `env_vars`, so a new `MCP_*` variable has to be added there. The
+encoding guard is Claude Code only.
+
 ## Requirements
 
-Node.js 18+ on your PATH — `bin/run.js` is a Node script, and Claude Code ships as a
-standalone binary that does not bundle Node. If the server shows as not connected,
-check `node --version` first. The server binary itself is a standalone Go executable
-with no runtime dependencies — see below to skip Node entirely.
-
-## Alternative without the plugin
-
-Install the binary with `go install
-github.com/dimitar-grigorov/mcp-file-tools/v4/cmd/mcp-file-tools@latest` (or download it
-from Releases), then add to `.mcp.json`:
-
-```json
-{
-  "mcpServers": {
-    "file-tools": { "command": "mcp-file-tools" }
-  }
-}
-```
+Node.js 18+ on your PATH, which neither Claude Code nor Codex brings along. If the server shows
+as not connected, check `node --version` first. Without Node,
+[register the binary](https://github.com/dimitar-grigorov/mcp-file-tools/blob/main/docs/INSTALL.md)
+instead.

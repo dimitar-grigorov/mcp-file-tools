@@ -26,6 +26,8 @@ Commented, not closed:
 
 ## Requirements
 
+Go 1.27+.
+
 ```bash
 make test    # go test -race ./...
 make lint    # go vet, go fmt, staticcheck (same pinned version as CI)
@@ -35,6 +37,26 @@ Both passing is enough. Skipped tests are fine — just say so. Match the surrou
 
 New functionality should arrive with a test for it in the automated suite; a bug fix should
 arrive with the test that would have caught it.
+
+`scripts/smoke-test` starts the server over stdio and calls the read-only tools, run by CI on each push:
+
+```bash
+go run ./scripts/smoke-test
+```
+
+## Debugging
+
+[MCP Inspector](https://github.com/modelcontextprotocol/inspector) gives a web UI for calling tools and inspecting responses (needs Node.js 18+):
+
+```bash
+npx @modelcontextprotocol/inspector go run ./cmd/mcp-file-tools -- /path/to/allowed/dir
+```
+
+Or pipe JSON-RPC straight to stdin:
+
+```bash
+echo '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' | go run ./cmd/mcp-file-tools /path/to/project
+```
 
 ## Sending it
 

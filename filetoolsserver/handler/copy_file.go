@@ -22,6 +22,7 @@ func (h *Handler) HandleCopyFile(ctx context.Context, req *mcp.CallToolRequest, 
 	if !dst.Ok() {
 		return dst.Result, CopyFileOutput{}, nil
 	}
+	defer h.fileLocks.lock(dst.Path)()
 
 	srcInfo, err := os.Stat(src.Path)
 	if os.IsNotExist(err) {

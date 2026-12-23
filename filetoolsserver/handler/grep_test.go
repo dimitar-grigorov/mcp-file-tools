@@ -620,3 +620,29 @@ func TestHandleGrep_PatternsRejected(t *testing.T) {
 		})
 	}
 }
+
+// A mistyped path answered "0 matches", which reads as "not found anywhere".
+func TestHandleGrep_UnsearchablePaths(t *testing.T) {
+	dir := t.TempDir()
+	h := NewHandler([]string{dir})
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("needle\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(dir, "missing")
+
+	res, _, err := h.HandleGrep(context.Background(), nil, GrepInput{Pattern: "needle", Paths: []string{missing}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.IsError {
+		t.Error("a search of nothing but a missing path should be an error")
+	}
+
+	res, out, err := h.HandleGrep(context.Background(), nil, GrepInput{Pattern: "needle", Paths: []string{missing, dir}})
+	if err != nil || res.IsError {
+		t.Fatalf("one good path is enough: %v %+v", err, res)
+	}
+	if len(out.Matches) != 1 || !strings.Contains(out.Hint, "missing") {
+		t.Errorf("matches=%d hint=%q, want 1 match and the skipped path named", len(out.Matches), out.Hint)
+	}
+}

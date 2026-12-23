@@ -178,6 +178,7 @@ func (h *Handler) HandleChangeLineEndings(ctx context.Context, req *mcp.CallTool
 	if !v.Ok() {
 		return v.Result, ChangeLineEndingsOutput{}, nil
 	}
+	defer h.fileLocks.lock(v.Path)()
 
 	style := strings.ToLower(input.Style)
 	if style != LineEndingLF && style != LineEndingCRLF {

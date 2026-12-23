@@ -5,7 +5,7 @@ How this server is distributed — maintainer reference, not user documentation.
 ## Releasing
 
 ```bash
-node scripts/bump-version.js X.Y.Z   # plugin.json + marketplace.json
+node scripts/bump-version.js X.Y.Z   # both plugin.json files + marketplace.json
 git commit -am "chore: release X.Y.Z (bump plugin.json, marketplace.json)"
 node scripts/verify-release-version.js vX.Y.Z
 git tag vX.Y.Z && git push origin main vX.Y.Z
@@ -50,6 +50,14 @@ prompts via configSchema.
 The launcher is Node, not bash: Claude Code spawns MCP servers without a shell, and on
 Windows `bash` resolves to the WSL stub, failing with "Connection closed". The Go binary
 itself has no runtime dependency.
+
+## Codex plugin
+
+`plugin/.codex-plugin/plugin.json` takes precedence over the Claude Code manifest in Codex, which
+reads the same marketplace.json. Its `node -e` entry exists because Codex starts the server in the
+session folder, which is what we want, but gives this format no variable for the plugin folder; the
+format that has one (`${PLUGIN_ROOT}`) also moves the working directory there. Tested with
+0.180.0.
 
 ## Self-update
 

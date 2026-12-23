@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Assert a release tag matches plugin.json (source of truth) and the marketplace entry:
+// Assert a release tag matches plugin.json (source of truth), its Codex twin and the marketplace entry:
 //   node scripts/verify-release-version.js v1.7.4
 
 const fs = require('fs');
@@ -38,6 +38,7 @@ function verifyReleaseVersion(tag, root = path.resolve(__dirname, '..')) {
   const version = match[1];
 
   const plugin = readJSON(path.join(root, 'plugin', '.claude-plugin', 'plugin.json'));
+  const codex = readJSON(path.join(root, 'plugin', '.codex-plugin', 'plugin.json'));
   const marketplace = readJSON(path.join(root, '.claude-plugin', 'marketplace.json'));
 
   const pluginVersion = requireSemver(plugin.version, 'plugin version');
@@ -49,6 +50,9 @@ function verifyReleaseVersion(tag, root = path.resolve(__dirname, '..')) {
   }
   const marketplaceVersion = requireSemver(entry.version, 'marketplace version');
 
+  if (codex.version !== pluginVersion) {
+    throw new Error(`Codex plugin version ${codex.version} does not match plugin version ${pluginVersion}`);
+  }
   if (marketplaceVersion !== pluginVersion) {
     throw new Error(
       `marketplace version ${marketplaceVersion} does not match plugin version ${pluginVersion}`,

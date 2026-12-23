@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/dimitar-grigorov/mcp-file-tools/v4/internal/config"
@@ -159,5 +160,18 @@ func TestParseLineEndingPolicy(t *testing.T) {
 		if !tt.wantErr && got != tt.want {
 			t.Errorf("parseLineEndingPolicy(%q) = %q, want %q", tt.in, got, tt.want)
 		}
+	}
+}
+
+func TestWriteFile_ExplicitLineEndingsGetNoAdvice(t *testing.T) {
+	dir := t.TempDir()
+	h := NewHandler([]string{dir})
+	path := filepath.Join(dir, "a.txt")
+	res, out, err := h.HandleWriteFile(context.Background(), nil, WriteFileInput{Path: path, Content: "a\nb\n", LineEndings: "crlf"})
+	if err != nil || res.IsError {
+		t.Fatalf("write failed: %v %+v", err, res)
+	}
+	if out.LineEndings != LineEndingCRLF || strings.Contains(out.Message, "next time") {
+		t.Errorf("lineEndings=%q message=%q, want crlf and no advice", out.LineEndings, out.Message)
 	}
 }

@@ -4,12 +4,10 @@ on:
   push:
     branches: [main]
     paths-ignore:
-      - '**.md'
       - 'LICENSE'
       - '.gitignore'
   pull_request:
     paths-ignore:
-      - '**.md'
       - 'LICENSE'
       - '.gitignore'
 
@@ -76,7 +74,7 @@ jobs:
         run: bash scripts/validate-workflows.sh
 
       - name: Test release scripts
-        run: node --test scripts/generate-server-json.test.js scripts/verify-release-version.test.js scripts/check-pinned-tools.test.js scripts/guard.test.js
+        run: node --test scripts/generate-server-json.test.js scripts/verify-release-version.test.js scripts/check-pinned-tools.test.js scripts/guard.test.js scripts/codex-plugin.test.js
 
       - name: Test all server operations
         run: go run ./scripts/smoke-test

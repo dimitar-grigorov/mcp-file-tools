@@ -280,3 +280,50 @@ func TestHandleMoveFile_SourceNotExists(t *testing.T) {
 		t.Errorf("expected error for non-existent source")
 	}
 }
+
+func TestHandleMoveFile_CaseOnlyRename(t *testing.T) {
+	for _, quote := range []string{"", "\""} { // models sometimes send the path in quotes
+		dir := t.TempDir()
+		h := NewHandler([]string{dir})
+		from, to := filepath.Join(dir, "unit1.pas"), filepath.Join(dir, "Unit1.pas")
+		if err := os.WriteFile(from, []byte("x"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		res, _, err := h.HandleMoveFile(context.Background(), nil, MoveFileInput{Source: from, Destination: quote + to + quote})
+		if err != nil || res.IsError {
+			t.Fatalf("rename failed: %v %s", err, hashResultText(res))
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) != 1 || entries[0].Name() != "Unit1.pas" {
+			t.Errorf("directory holds %v, want only Unit1.pas", entries)
+		}
+	}
+}
+
+// Two folders holding hard links to one file are not a case-only rename.
+func TestHandleMoveFile_HardLinkInAnotherFolderIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	h := NewHandler([]string{dir})
+	from, to := filepath.Join(dir, "d1", "x.txt"), filepath.Join(dir, "d2", "X.txt")
+	for _, p := range []string{from, to} {
+		if err := os.Mkdir(filepath.Dir(p), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(from, []byte("x"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(from, to); err != nil {
+		t.Skipf("no hard links here: %v", err)
+	}
+	res, _, err := h.HandleMoveFile(context.Background(), nil, MoveFileInput{Source: from, Destination: to})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.IsError {
+		t.Error("the destination exists, so the move should be refused")
+	}
+}

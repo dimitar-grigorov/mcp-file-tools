@@ -8,11 +8,15 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
+	"syscall"
+	"time"
 
 	"github.com/dimitar-grigorov/mcp-file-tools/v4/internal/textstream"
 )
@@ -107,13 +111,44 @@ func atomicWriteFrom(path string, mode os.FileMode, fill func(w io.Writer) (comm
 	}
 
 	// A failed rename leaves the original in place, so the backup still matches it.
-	if err = os.Rename(tempPath, path); err != nil {
+	if err = renameOver(tempPath, path); err != nil {
 		return fmt.Errorf("failed to rename temp file: %w", err)
 	}
 	committed = true
 
 	syncParentDir(path)
 	return nil
+}
+
+// renameOver renames temp over path. On Windows it fails while an antivirus, an indexer or an editor has path open, so it is tried again for about half a second.
+// It gives up as soon as path is no longer the file it was: whoever held it has saved something, and temp was made from the text before that.
+func renameOver(temp, path string) error {
+	if runtime.GOOS != "windows" {
+		return os.Rename(temp, path)
+	}
+	before, statErr := os.Stat(path)
+	err := os.Rename(temp, path)
+	// Without a target to compare with, or with a read-only one, waiting cannot help.
+	if err == nil || statErr != nil || isReadOnly(before.Mode()) {
+		return err
+	}
+	for wait := 10 * time.Millisecond; wait <= 320*time.Millisecond && heldOpen(err); wait *= 2 {
+		time.Sleep(wait)
+		now, statErr := os.Stat(path)
+		if statErr != nil || !os.SameFile(before, now) || now.Size() != before.Size() || !now.ModTime().Equal(before.ModTime()) {
+			return fmt.Errorf("another program changed the file meanwhile, nothing was written; read it again: %w", err)
+		}
+		if err = os.Rename(temp, path); err == nil {
+			return nil
+		}
+	}
+	return err
+}
+
+// heldOpen reports the two Windows errors a rename gives while another handle is open on the target.
+func heldOpen(err error) bool {
+	const accessDenied, sharingViolation = syscall.Errno(5), syscall.Errno(32)
+	return errors.Is(err, accessDenied) || errors.Is(err, sharingViolation)
 }
 
 // backupCopy copies path to backupPath, preserving permissions and modification time.

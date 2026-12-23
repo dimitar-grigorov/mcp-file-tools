@@ -28,6 +28,7 @@ func (h *Handler) HandleManageBom(ctx context.Context, req *mcp.CallToolRequest,
 	case "detect":
 		return h.bomDetect(v.Path)
 	case "strip":
+		defer h.fileLocks.lock(v.Path)()
 		return h.bomStrip(ctx, v.Path)
 	case "add":
 		enc := strings.ToLower(input.Encoding)
@@ -39,6 +40,7 @@ func (h *Handler) HandleManageBom(ctx context.Context, req *mcp.CallToolRequest,
 		if len(bom) == 0 {
 			return errorResult(fmt.Sprintf("unsupported BOM encoding %q — valid: %s", enc, bomEncodingNames)), ManageBomOutput{}, nil
 		}
+		defer h.fileLocks.lock(v.Path)()
 		return h.bomAdd(ctx, v.Path, enc, bom)
 	}
 	return errorResult(`action must be "detect", "strip", or "add"`), ManageBomOutput{}, nil
@@ -143,7 +145,6 @@ func (h *Handler) bomAdd(ctx context.Context, path string, enc string, bomBytes 
 	}, nil
 }
 
-// readFileHead reads up to n bytes from the beginning of a file.
 // openWithHead opens path and reads its first n bytes from the handle the caller goes on to copy from:
 // a second open could be a different file by then, and the BOM found in one would be cut from the other.
 func openWithHead(path string, n int) (*os.File, []byte, error) {
@@ -160,8 +161,9 @@ func openWithHead(path string, n int) (*os.File, []byte, error) {
 	return f, head[:read], nil
 }
 
+// readFileHead reads up to n bytes from the beginning of a file.
 func readFileHead(path string, n int) ([]byte, error) {
-	f, err := os.Open(path)
+	f, _, err := openRegular(path)
 	if err != nil {
 		return nil, err
 	}

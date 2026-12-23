@@ -6,6 +6,17 @@ versions see the [GitHub releases](https://github.com/dimitar-grigorov/mcp-file-
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+- The plugin installs in Codex too, see the [README](README.md#codex).
+- **Security:** built with Go 1.27.5, which fixes four standard library vulnerabilities.
+- Numbers sent as `2.0` are accepted again; 4.7.0 refused them.
+- Parallel changes to one file no longer undo each other.
+- On Windows a write waits briefly for a file another program holds open.
+- `grep_text_files` reports a path it could not search instead of "0 matches".
+- `move_file` can change only the case of a name on Windows and macOS.
+- `convert_encoding` reports `changed` correctly for a batch.
+
 ## [4.7.0] - 2026-12-05
 
 - Shorter server instructions: the allowed-directories hint, which the error already carries, and the bug-report link are gone.
