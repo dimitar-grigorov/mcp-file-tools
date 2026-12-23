@@ -49,6 +49,32 @@ test('a UTF-8 character cut at the sample edge is not legacy', (t) => {
   assert.equal(decide({ tool_name: 'Read', tool_input: { file_path: 'big.txt' }, cwd }, {}), null);
 });
 
+test('legacy bytes past the first 64 KB are found', (t) => {
+  const ascii = Buffer.alloc(200 * 1024, 'begin end;\r\n');
+  const cwd = workspace(t, {
+    'late.pas': Buffer.concat([ascii, cp1251, ascii]),
+    'last.pas': Buffer.from([0x61, 0xcf]), // a UTF-8 lead byte with nothing after it
+    'utf8.txt': 'aЖ'.repeat(100 * 1024), // characters cut at the chunk edges
+    'bin.dat': Buffer.concat([ascii, Buffer.from([0, 0xcf, 0xf0])]),
+  });
+  const run = (f) => decide({ tool_name: 'Edit', tool_input: { file_path: f }, cwd }, {});
+  assert.ok(denied(run('late.pas')));
+  assert.ok(denied(run('last.pas')));
+  assert.equal(run('utf8.txt'), null);
+  assert.equal(run('bin.dat'), null);
+});
+
+test('denies UTF-16BE and UTF-32, which the built-in tools cannot write', (t) => {
+  const cwd = workspace(t, {
+    'u16be.txt': Buffer.from([0xfe, 0xff, 0x04, 0x1f]),
+    'u32le.txt': Buffer.from([0xff, 0xfe, 0, 0, 0x1f, 0x04, 0, 0]),
+    'u32be.txt': Buffer.from([0, 0, 0xfe, 0xff, 0, 0, 0x04, 0x1f]),
+  });
+  for (const f of ['u16be.txt', 'u32le.txt', 'u32be.txt']) {
+    assert.ok(denied(decide({ tool_name: 'Read', tool_input: { file_path: f }, cwd }, {})), f);
+  }
+});
+
 test('outside the workspace, other tools and the off switch pass', (t) => {
   const other = workspace(t, { 'a.pas': cp1251 });
   const cwd = workspace(t, { 'a.pas': cp1251 });

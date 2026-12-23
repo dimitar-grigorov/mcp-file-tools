@@ -9,7 +9,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const SAMPLE = 64 * 1024;
+const CHUNK = 64 * 1024;
+const MAX_SCAN = 8 * 1024 * 1024; // about 10 ms; a longer file passes when this much of it is UTF-8
 const PREFIX = 'mcp__plugin_mcp-file-tools_file-tools__';
 const SKIP_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.ico', '.pdf', '.ipynb']);
 const TOOLS = { Read: 'read_text_file', Edit: 'edit_file', MultiEdit: 'edit_file', Write: 'write_file' };
@@ -31,25 +32,34 @@ function allowedDirs(cwd, env) {
   return [dir];
 }
 
-// True when the first SAMPLE bytes are text that is not UTF-8 and has no BOM.
+// True for text the built-in tools show garbled and refuse to write: not UTF-8, or UTF-16BE/UTF-32 behind a BOM.
+// UTF-16LE behind a BOM is the one other encoding they read and write correctly (checked in Claude Code 2.1.357).
 function isLegacyText(file) {
   const fd = fs.openSync(file, 'r');
-  let buf;
   try {
-    buf = Buffer.alloc(SAMPLE);
-    buf = buf.subarray(0, fs.readSync(fd, buf, 0, SAMPLE, 0));
+    const buf = Buffer.allocUnsafe(CHUNK);
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    for (let pos = 0; pos < MAX_SCAN; ) {
+      const chunk = buf.subarray(0, fs.readSync(fd, buf, 0, CHUNK, pos));
+      if (pos === 0) {
+        const bom = chunk.toString('hex', 0, 4);
+        if (bom.startsWith('feff') || bom === 'fffe0000' || bom === '0000feff') return true;
+        if (bom.startsWith('fffe') || bom.startsWith('efbbbf')) return false;
+      }
+      if (chunk.includes(0)) return false;
+      const end = chunk.length === 0;
+      try {
+        // A character cut at a chunk edge waits for the next chunk; at the end of the file it is an error.
+        decoder.decode(chunk, { stream: !end });
+      } catch {
+        return true;
+      }
+      if (end) return false;
+      pos += chunk.length;
+    }
+    return false;
   } finally {
     fs.closeSync(fd);
-  }
-  if (buf.length === 0 || buf.includes(0)) return false;
-  if (buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf) return false;
-  if ((buf[0] === 0xff && buf[1] === 0xfe) || (buf[0] === 0xfe && buf[1] === 0xff)) return false;
-  try {
-    // stream: a multi-byte character cut at the sample edge is not an error.
-    new TextDecoder('utf-8', { fatal: true }).decode(buf, { stream: true });
-    return false;
-  } catch {
-    return true;
   }
 }
 
@@ -70,7 +80,7 @@ function decide(input, env = process.env) {
       hookEventName: 'PreToolUse',
       permissionDecision: 'deny',
       permissionDecisionReason:
-        `${raw} is not UTF-8 (a legacy encoding such as CP1251 or CP1252). ` +
+        `${raw} is not UTF-8 (a legacy encoding such as CP1251 or CP1252, or UTF-16BE/UTF-32). ` +
         `Use ${PREFIX}${tool} instead: it detects the encoding and keeps it, the BOM and line endings. ` +
         'Do not convert the file or edit it with a shell command.',
     },

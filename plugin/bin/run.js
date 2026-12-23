@@ -55,7 +55,13 @@ async function main() {
 
     const tmp = `${bin}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, data, { mode: 0o755 });
-    fs.renameSync(tmp, bin); // atomic
+    try {
+      fs.renameSync(tmp, bin); // atomic
+    } catch (err) {
+      fs.rmSync(tmp, { force: true });
+      // Windows refuses to replace a running .exe: a launcher started at the same time put the same verified file there first.
+      if (!fs.existsSync(bin)) throw err;
+    }
   }
 
   // Hand our stdio straight to the server so it speaks MCP on this process's pipes.

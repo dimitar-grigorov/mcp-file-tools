@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `grep_text_files` reports a path it could not search instead of "0 matches".
 - `move_file` can change only the case of a name on Windows and macOS.
 - `convert_encoding` reports `changed` correctly for a batch.
+- Plugin: the hook finds legacy text past the first 64 KB of a file, and also stops UTF-16BE and UTF-32, which the built-in tools cannot write.
+- Plugin: two first starts at once on Windows no longer fail.
 
 ## [4.7.0] - 2026-12-05
 

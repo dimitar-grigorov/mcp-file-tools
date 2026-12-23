@@ -14,7 +14,8 @@ then. Not needed for ordinary UTF-8 work.
 ## Encoding guard
 
 `hooks/hooks.json` stops built-in Read, Edit and Write on a workspace file that is not
-UTF-8 and names the matching tool here. UTF-8 and binary files pass untouched.
+UTF-8 and names the matching tool here. UTF-8, UTF-16LE with a
+BOM (the built-in tools handle both) and binary files pass untouched. It looks at the first 8 MB of a file.
 `MCP_FILE_TOOLS_GUARD=off` disables it.
 
 ## How it works
