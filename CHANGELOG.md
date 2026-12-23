@@ -35,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `copy_file` refuses a FIFO or device instead of hanging.
 - A rewrite or a copy keeps group write on Linux and macOS under umask 022.
 - A cancelled batch `convert_encoding` reports the files it already converted.
+- Plugin: when the pinned version cannot be downloaded, the newest one already on disk starts. A damaged binary is fetched again, once.
+- Plugin: a failed start tells the client why, instead of only closing the connection.
 
 ## [4.7.0] - 2026-12-05
 
