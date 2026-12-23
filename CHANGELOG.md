@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The update check works after `go install`, and in Docker when built with `--build-arg VERSION`.
 - **Behaviour change:** a read-only file gets the same "STOP, ask the user" answer from `write_file`, `convert_encoding`, `manage_bom` and `manage_line_endings` as from `edit_file`, on Linux and macOS too, where they used to replace it.
 - `write_file` into a missing folder says so and names `create_directory`.
+- `edit_file` no longer counts a BOM as part of line 1, so a patch or an edit that starts there matches.
+- `edit_file` refuses an explicit `encoding` that contradicts the file's BOM instead of writing single bytes under it.
 - A rewrite or a copy keeps group write on Linux and macOS under umask 022.
 
 ## [4.7.0] - 2026-12-05

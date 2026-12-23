@@ -15,6 +15,7 @@ import (
 	"math"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -107,6 +108,12 @@ func (h *Handler) HandleEditFile(ctx context.Context, req *mcp.CallToolRequest, 
 	}
 
 	source, err := loadForEdit(t.file, encodingName, decoded)
+	// An encoding the caller named is not checked against the file by anything else: the new text would land as single bytes under a UTF-8 BOM.
+	if err == nil && input.Encoding != "" {
+		if err := checkBOMConflict(source.rawBOM, encodingName); err != nil {
+			return errorResult(err.Error() + ". NOTHING was changed."), EditFileOutput{}, nil
+		}
+	}
 	if errors.Is(err, ErrBinaryFile) {
 		return errorResult(binaryFileError(input.Path, encodingName).Error() + ". NOTHING was changed."), EditFileOutput{}, nil
 	}
@@ -158,10 +165,19 @@ func (h *Handler) HandleEditFile(ctx context.Context, req *mcp.CallToolRequest, 
 	}
 	var modifiedContent string
 	var replacements int
-	if input.Patch != "" {
-		modifiedContent, err = applyPatch(content, input.Patch)
+	edits, patch := input.Edits, input.Patch
+	if source.bom != "" {
+		// A read hands the BOM back as the start of line 1, so a request copied from one may carry it.
+		patch = bomInPatch.Replace(patch)
+		edits = slices.Clone(edits)
+		for i := range edits {
+			edits[i].OldText, edits[i].NewText = strings.TrimPrefix(edits[i].OldText, contentBOM), strings.TrimPrefix(edits[i].NewText, contentBOM)
+		}
+	}
+	if patch != "" {
+		modifiedContent, err = applyPatch(content, patch)
 	} else {
-		modifiedContent, replacements, err = applyEdits(content, input.Edits)
+		modifiedContent, replacements, err = applyEdits(content, edits)
 	}
 	if err != nil {
 		return errorResult(err.Error()), EditFileOutput{}, nil
@@ -181,7 +197,7 @@ func (h *Handler) HandleEditFile(ctx context.Context, req *mcp.CallToolRequest, 
 		hasher := sha256.New()
 		// The file's hash was compared above, with the text in hand; the commit looks again right before the rename.
 		err := t.commit(ctx, rewriteOptions{expectedHash: input.ExpectedHash, forceWritable: forceWritable}, func(w io.Writer) error {
-			return writeEdited(io.MultiWriter(w, hasher), modifiedContent, encodingName, eolStyle)
+			return writeEdited(io.MultiWriter(w, hasher), source.bom, modifiedContent, encodingName, eolStyle)
 		})
 		if err != nil {
 			return errorResult(err.Error()), EditFileOutput{}, nil
@@ -228,7 +244,9 @@ func (h *Handler) HandleEditFile(ctx context.Context, req *mcp.CallToolRequest, 
 
 // editSource is a file decoded for editing, with what the checks need of its raw bytes.
 type editSource struct {
-	content     string         // decoded, line endings already LF
+	content     string         // decoded, line endings already LF, without the BOM
+	bom         string         // the BOM as decoded text, written back in front; it is no part of line 1
+	rawBOM      bomInfo        // the BOM the bytes start with, whatever they were decoded as
 	lineEndings LineEndingInfo // as the file has them
 	hash        string         // short sha256 of the raw bytes
 	validUTF8   bool           // of the raw bytes; only meaningful for a utf-8 read
@@ -239,6 +257,10 @@ type editSource struct {
 // and the drift check re-encodes the decoded stream against the file, so nothing but the text itself is ever held.
 func loadForEdit(f *os.File, encodingName string, decodedHint int64) (editSource, error) {
 	info, err := f.Stat()
+	if err != nil {
+		return editSource{}, err
+	}
+	head, err := fileHead(f, 4)
 	if err != nil {
 		return editSource{}, err
 	}
@@ -274,16 +296,24 @@ func loadForEdit(f *os.File, encodingName string, decodedHint int64) (editSource
 	if err := eol.finish(); err != nil {
 		return editSource{}, err
 	}
+	content, hadBOM := trimContentBOM(text.String())
 	source := editSource{
-		content:     text.String(),
+		content:     content,
 		lineEndings: eol.info,
 		hash:        hex.EncodeToString(hasher.Sum(nil)[:contentHashBytes]),
 		validUTF8:   validator.Valid(),
 		drift:       drift.drifted(),
 	}
 	source.lineEndings.Style = determineStyle(eol.info.CRLFCount, eol.info.LFCount)
+	if hadBOM {
+		source.bom = contentBOM
+	}
+	_, source.rawBOM = splitBOM(head)
 	return source, nil
 }
+
+// bomInPatch drops a BOM that starts a patch line; a line of a hunk always follows another line.
+var bomInPatch = strings.NewReplacer("\n "+contentBOM, "\n ", "\n-"+contentBOM, "\n-", "\n+"+contentBOM, "\n+")
 
 // driftCheck reports whether the unedited text encodes back to other bytes, which the text diff cannot show: duplicate code points in Shift_JIS or Big5, escapes in ISO-2022-JP.
 // It encodes the decoded stream and compares it with the file as it goes. A failure to encode is not drift; the write will name it.
@@ -379,15 +409,18 @@ func trimCommonLines(a, b string, context int) (string, string, int) {
 	return a[:len(a)-suffix], b[:len(b)-suffix], skipped
 }
 
-// writeEdited streams content to w in the file's line-ending style and encoding.
-func writeEdited(w io.Writer, content, encodingName, lineEndingStyle string) error {
+// writeEdited streams content to w in the file's line-ending style and encoding, after the BOM the file had.
+func writeEdited(w io.Writer, bom, content, encodingName, lineEndingStyle string) error {
 	encoded, err := textstream.NewWriter(w, encodingName)
 	if err != nil {
 		return err
 	}
 	// On utf-8 text one byte per unit is right: CR and LF are single bytes in it.
 	eol := newEOLConverter(encoded, lineEndingStyle, 1, false)
-	if err = writeText(eol, content); err == nil {
+	if err = writeText(eol, bom); err == nil {
+		err = writeText(eol, content)
+	}
+	if err == nil {
 		err = eol.finish()
 	}
 	if err == nil {

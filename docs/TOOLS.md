@@ -250,6 +250,8 @@ Make replacements or apply a unified diff to one text file. Returns a unified di
   style dominates, and the response carries `lineEndingsRepaired: N` for the endings that
   changed outside the requested edit
 - Atomic write (temp file + rename)
+- A BOM stays where it is and is not part of line 1. An explicit `encoding` that contradicts
+  the file's BOM fails
 - Fails on read-only files by default (set `forceWritable: true` only when user explicitly requests it)
 - Refuses a binary file: a NUL character in the first 8 KB as decoded. UTF-16 or UTF-32 text
   without a BOM is edited by passing its `encoding`
