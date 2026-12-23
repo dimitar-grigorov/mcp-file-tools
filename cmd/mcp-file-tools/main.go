@@ -25,6 +25,16 @@ import (
 // version is set at build time via ldflags
 var version = "dev"
 
+const usage = `mcp-file-tools %s
+MCP server for text files that are not UTF-8. An MCP client starts it and talks to it over stdin and stdout.
+
+Usage:
+  mcp-file-tools [folder ...]   serve these folders; with none, MCP_FILE_TOOLS_ALLOWED_DIRS or the current folder
+  mcp-file-tools --version
+
+Client setup and the environment variables: https://github.com/dimitar-grigorov/mcp-file-tools#readme
+`
+
 // releaseVersion leaves out "(devel)" and pseudo-versions: no release to compare them with, so they stay dev builds.
 var releaseVersion = regexp.MustCompile(`^v?(\d+\.\d+\.\d+)$`)
 
@@ -59,9 +69,15 @@ func main() {
 	version = buildVersion(version, info)
 	filetoolsserver.Version = version
 
-	if len(os.Args) == 2 && (os.Args[1] == "--version" || os.Args[1] == "-v") {
-		fmt.Println(version)
-		return
+	if len(os.Args) == 2 {
+		switch os.Args[1] {
+		case "--version", "-v":
+			fmt.Println(version)
+			return
+		case "--help", "-h":
+			fmt.Printf(usage, version)
+			return
+		}
 	}
 
 	// Args are the allowed dirs; without them the baseline comes from env or the working directory.

@@ -47,6 +47,13 @@ func TestBinaryOverStdio(t *testing.T) {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}
 
+	for _, flag := range []string{"--help", "-h"} {
+		out, err := exec.Command(bin, flag).Output()
+		if err != nil || !strings.HasPrefix(string(out), "mcp-file-tools 9.8.7") || !strings.Contains(string(out), "Usage:") {
+			t.Errorf("%s: %v, %q", flag, err, out)
+		}
+	}
+
 	dir := t.TempDir()
 	file := filepath.Join(dir, "a.pas")
 	if err := os.WriteFile(file, []byte("// \xcf\xf0\xe8\xe2\xe5\xf2, \xf1\xe2\xff\xf2\r\n"), 0o644); err != nil { // "Привет, свят"

@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `list_allowed_directories` says why no folder is allowed, and how to add one in Claude Code and in Codex.
 - The update notice reaches the model in Codex too, and says that Codex updates the plugin by itself.
 - The update steps for the Claude Code plugin are one command.
+- `mcp-file-tools --help` prints the usage instead of taking `--help` as a folder.
 
 ## [4.7.0] - 2026-12-05
 
