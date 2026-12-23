@@ -98,7 +98,7 @@ func TestUpdateStepsPerInstall(t *testing.T) {
 		{
 			name:    "codex plugin gets codex commands only",
 			env:     install.Env{Client: install.Codex, Method: install.Plugin},
-			want:    []string{"codex plugin marketplace upgrade mcp-file-tools"},
+			want:    []string{"by itself at its next start", "codex plugin marketplace upgrade mcp-file-tools"},
 			notWant: []string{"re-download", "claude plugin", "Claude Code"},
 		},
 		{

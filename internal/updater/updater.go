@@ -120,7 +120,7 @@ func stale(lastCheck time.Time) bool {
 // updateSteps lists only steps that work here: a plugin ignores a re-downloaded binary, a manual install plugin commands.
 func updateSteps(env install.Env) string {
 	if env.Method == install.Plugin && env.Client == install.Codex {
-		return "Update the plugin:\n" +
+		return "Codex updates the plugin by itself at its next start. To do it now:\n" +
 			"  codex plugin marketplace upgrade mcp-file-tools\n" +
 			"then start a new Codex session.\n" +
 			"Instructions: " + RepoURL + "#codex"

@@ -14,13 +14,17 @@ type noticeOut struct {
 	OK bool `json:"ok"`
 }
 
-// The notice rides once on the next good result, after the JSON block clients parse.
-func TestAppendUpdateNotice(t *testing.T) {
-	h := NewHandler([]string{t.TempDir()})
+// noticeServer has a tool with structured output, one with text only and one that fails; texts returns the text blocks of a call.
+func noticeServer(t *testing.T, client string) (h *Handler, texts func(tool string) []string) {
+	t.Helper()
+	h = NewHandler([]string{t.TempDir()})
 	server := mcp.NewServer(&mcp.Implementation{Name: "t", Version: "0"}, nil)
 	server.AddReceivingMiddleware(h.AppendUpdateNotice("dev"))
 	mcp.AddTool(server, &mcp.Tool{Name: "ok"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, noticeOut, error) {
 		return nil, noticeOut{OK: true}, nil
+	})
+	mcp.AddTool(server, &mcp.Tool{Name: "text"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "diff"}}}, nil, nil
 	})
 	mcp.AddTool(server, &mcp.Tool{Name: "fail"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
 		return errorResult("boom"), nil, nil
@@ -30,13 +34,13 @@ func TestAppendUpdateNotice(t *testing.T) {
 	if _, err := server.Connect(context.Background(), t1, nil); err != nil {
 		t.Fatal(err)
 	}
-	cs, err := mcp.NewClient(&mcp.Implementation{Name: "c", Version: "0"}, nil).Connect(context.Background(), t2, nil)
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: client, Version: "0"}, nil).Connect(context.Background(), t2, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer cs.Close()
+	t.Cleanup(func() { cs.Close() })
 
-	texts := func(tool string) []string {
+	return h, func(tool string) []string {
 		t.Helper()
 		res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: tool})
 		if err != nil {
@@ -48,6 +52,11 @@ func TestAppendUpdateNotice(t *testing.T) {
 		}
 		return out
 	}
+}
+
+// The notice rides once on the next good result, after the JSON block clients parse.
+func TestAppendUpdateNotice(t *testing.T) {
+	h, texts := noticeServer(t, "c")
 
 	if got := texts("ok"); len(got) != 1 {
 		t.Fatalf("nothing pending, got %q", got)
@@ -71,6 +80,21 @@ func TestAppendUpdateNotice(t *testing.T) {
 	h.setUpdateNotice("late startup check")
 	if got := texts("ok"); len(got) != 1 {
 		t.Fatalf("a check after delivery repeated it: %q", got)
+	}
+}
+
+// Codex drops the text of a result with structured content, so the notice must not be spent on one.
+func TestAppendUpdateNotice_CodexWaitsForText(t *testing.T) {
+	h, texts := noticeServer(t, "codex-mcp-client")
+	h.setUpdateNotice("v2 is out")
+	if got := texts("ok"); len(got) != 1 {
+		t.Fatalf("notice spent on a structured result: %q", got)
+	}
+	if got := texts("text"); len(got) != 1 || got[0] != "diff\n\nTell the user once: v2 is out" {
+		t.Fatalf("got %q, want the notice inside the text", got)
+	}
+	if got := texts("text"); len(got) != 1 || got[0] != "diff" {
+		t.Fatalf("notice repeated: %q", got)
 	}
 }
 

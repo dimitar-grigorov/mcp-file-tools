@@ -91,20 +91,41 @@ func (h *Handler) setUpdateNotice(msg string) {
 
 // AppendUpdateNotice adds a pending update notice to the next successful tool result.
 // MCP log messages reach no model; a text block after the SDK's JSON one leaves that intact.
+// Codex passes on only the structured part of a result that has one, so there the notice waits for a plain text result.
 func (h *Handler) AppendUpdateNotice(version string) mcp.Middleware {
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			ss, _ := req.GetSession().(*mcp.ServerSession)
 			// A 2026-07-28 client may never send notifications/initialized.
-			if ss, ok := req.GetSession().(*mcp.ServerSession); ok && method == "tools/call" {
+			if ss != nil && method == "tools/call" {
 				h.StartUpdateCheck(ss, version)
 			}
 			res, err := next(ctx, method, req)
-			if r, ok := res.(*mcp.CallToolResult); ok && err == nil && !r.IsError {
-				if p := h.updateNotice.Load(); p != nil && p != &noticeDelivered && h.updateNotice.CompareAndSwap(p, &noticeDelivered) {
+			r, ok := res.(*mcp.CallToolResult)
+			if !ok || err != nil || r.IsError {
+				return res, err
+			}
+			codex := h.installEnv(ss).Client == install.Codex
+			if codex && r.StructuredContent != nil {
+				return res, err
+			}
+			if p := h.updateNotice.Load(); p != nil && p != &noticeDelivered && h.updateNotice.CompareAndSwap(p, &noticeDelivered) {
+				// A Codex script usually prints only the first text block.
+				if text, ok := firstText(r); codex && ok {
+					text.Text += "\n\n" + *p
+				} else {
 					r.Content = append(r.Content, &mcp.TextContent{Text: *p})
 				}
 			}
 			return res, err
 		}
 	}
+}
+
+func firstText(r *mcp.CallToolResult) (*mcp.TextContent, bool) {
+	if len(r.Content) == 0 {
+		return nil, false
+	}
+	text, ok := r.Content[0].(*mcp.TextContent)
+	return text, ok
 }

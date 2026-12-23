@@ -872,7 +872,7 @@ fails with an error that names them.
 
 Checks whether a newer release is available, at most one GitHub API call per 30 minutes.
 The server also checks once by itself and adds a found update to the next successful tool
-result. `MCP_NO_UPDATE_CHECK=1` disables both.
+result (in Codex, to the next `edit_file` result). `MCP_NO_UPDATE_CHECK=1` disables both.
 
 **Parameters:**
 - `force` (optional): Bypass the cached result and query GitHub now (default: false)
