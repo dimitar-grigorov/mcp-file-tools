@@ -762,6 +762,9 @@ When a file cannot be encoded, its result carries the offending characters as da
 prose — `unsupportedCount` plus an `unsupported` array of `{char, code, line, column}`. That is
 what makes a dry run over a whole project actionable.
 
+A cancelled batch answers with the files done so far, and its message says how many were not
+touched.
+
 A batch reports **progress** per file if the call carried a `progressToken`, thinned to at
 most 100 notifications so a 5,000-file run does not flood the client.
 

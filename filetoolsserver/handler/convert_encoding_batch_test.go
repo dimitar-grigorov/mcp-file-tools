@@ -4,6 +4,7 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -265,4 +266,55 @@ func TestConvertEncodingBatchReportsChanged(t *testing.T) {
 			t.Errorf("changed=%v, want %v: %s", out.Changed, want, out.Message)
 		}
 	}
+}
+
+// Files converted before a batch was cancelled stay converted, so the answer has to name them.
+func TestHandleConvertEncoding_CancelledBatchReportsConvertedFiles(t *testing.T) {
+	dir := t.TempDir()
+	h := NewHandler([]string{dir})
+	cp1251 := []byte("\xcf\xf0\xe8\xe2\xe5\xf2\n") // "Привет"
+	var paths []string
+	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
+		paths = append(paths, filepath.Join(dir, name))
+		if err := os.WriteFile(paths[len(paths)-1], cp1251, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Cancelled as soon as the first file is seen converted, which is before the second is started.
+	base, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ctx := cancelWhenCtx{Context: base, when: func() bool {
+		got, _ := os.ReadFile(paths[0])
+		return string(got) == "Привет\n"
+	}, cancel: cancel}
+
+	result, output, _ := h.HandleConvertEncoding(ctx, nil, ConvertEncodingInput{Paths: paths, From: "windows-1251", To: "utf-8"})
+	if result.IsError {
+		t.Fatalf("the converted file is not reported: %q", hashResultText(result))
+	}
+	if len(output.Results) != 1 || !output.Results[0].Changed || output.Results[0].Path != paths[0] {
+		t.Errorf("results = %+v, want the one converted file", output.Results)
+	}
+	if !strings.Contains(output.Message, "cancelled") || !strings.Contains(output.Message, "1 of 3") {
+		t.Errorf("message = %q, want it to say 1 of 3 and cancelled", output.Message)
+	}
+	for _, p := range paths[1:] {
+		if got, _ := os.ReadFile(p); !bytes.Equal(got, cp1251) {
+			t.Errorf("%s = %q, want it untouched", filepath.Base(p), got)
+		}
+	}
+}
+
+// cancelWhenCtx cancels itself the first time it is asked after when turns true.
+type cancelWhenCtx struct {
+	context.Context
+	when   func() bool
+	cancel context.CancelFunc
+}
+
+func (c cancelWhenCtx) Done() <-chan struct{} {
+	if c.when() {
+		c.cancel()
+	}
+	return c.Context.Done()
 }

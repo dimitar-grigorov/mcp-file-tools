@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `copy_file`, `move_file` and the `.bak` of `convert_encoding` no longer replace a destination that appears during the call.
 - `copy_file` refuses a FIFO or device instead of hanging.
 - A rewrite or a copy keeps group write on Linux and macOS under umask 022.
+- A cancelled batch `convert_encoding` reports the files it already converted.
 
 ## [4.7.0] - 2026-12-05
 

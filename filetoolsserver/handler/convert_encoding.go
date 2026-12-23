@@ -55,6 +55,10 @@ func (h *Handler) HandleConvertEncoding(ctx context.Context, req *mcp.CallToolRe
 	results := make([]ConvertFileResult, 0, len(paths))
 	for i, p := range paths {
 		if r := cancelled(ctx); r != nil {
+			// Files already converted stay converted, so the caller has to hear which.
+			if len(results) > 0 {
+				break
+			}
 			return r, ConvertEncodingOutput{}, nil
 		}
 		results = append(results, h.convertOne(ctx, p, input, policy, targetEncodingName))
@@ -101,12 +105,15 @@ func (h *Handler) HandleConvertEncoding(ctx context.Context, req *mcp.CallToolRe
 	if input.DryRun {
 		verb = "would convert"
 	}
-	output.Message = fmt.Sprintf("%d of %d files %s to %s", changed, len(results), verb, targetEncodingName)
+	output.Message = fmt.Sprintf("%d of %d files %s to %s", changed, len(paths), verb, targetEncodingName)
 	if unchanged > 0 {
 		output.Message += fmt.Sprintf("; %d already %s", unchanged, targetEncodingName)
 	}
 	if output.ErrorCount > 0 {
 		output.Message += fmt.Sprintf("; %d failed (see results)", output.ErrorCount)
+	}
+	if skipped := len(paths) - len(results); skipped > 0 {
+		output.Message += fmt.Sprintf("; cancelled before the other %d, which were not touched", skipped)
 	}
 	return &mcp.CallToolResult{}, output, nil
 }
