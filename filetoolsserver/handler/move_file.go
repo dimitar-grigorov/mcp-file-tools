@@ -5,6 +5,7 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -32,12 +33,15 @@ func (h *Handler) HandleMoveFile(ctx context.Context, req *mcp.CallToolRequest, 
 		return errorResult(fmt.Sprintf("source does not exist: %s", input.Source)), MoveFileOutput{}, nil
 	}
 
-	// Lstat counts a dangling symlink as present; a destination created after this check is still clobbered.
+	// A destination that is the source under another case is the one thing this rename may replace.
+	rename := renameNoReplace
+	// Lstat counts a dangling symlink as present.
 	if dstInfo, err := os.Lstat(dst.Path); err == nil {
 		// The validated path carries the old spelling, so the new name comes from the request.
 		newName := filepath.Base(security.Unquote(input.Destination))
 		if caseOnlyRename(src.Path, dst.Path, newName, srcInfo, dstInfo) {
 			dst.Path = filepath.Join(filepath.Dir(src.Path), newName)
+			rename = os.Rename
 		} else {
 			return errorResult(fmt.Sprintf("destination already exists: %s", input.Destination)), MoveFileOutput{}, nil
 		}
@@ -49,7 +53,10 @@ func (h *Handler) HandleMoveFile(ctx context.Context, req *mcp.CallToolRequest, 
 		return r, MoveFileOutput{}, nil
 	}
 
-	if err := os.Rename(src.Path, dst.Path); err != nil {
+	if err := rename(src.Path, dst.Path); errors.Is(err, os.ErrExist) {
+		// Created after the check above.
+		return errorResult(fmt.Sprintf("destination already exists: %s", input.Destination)), MoveFileOutput{}, nil
+	} else if err != nil {
 		return errorResult(fmt.Sprintf("failed to move file: %v", err)), MoveFileOutput{}, nil
 	}
 

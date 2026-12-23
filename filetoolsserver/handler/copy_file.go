@@ -5,6 +5,7 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 
@@ -42,7 +43,10 @@ func (h *Handler) HandleCopyFile(ctx context.Context, req *mcp.CallToolRequest, 
 		return r, CopyFileOutput{}, nil
 	}
 
-	if err := copyFile(src.Path, dst.Path, srcInfo.Mode().Perm(), srcInfo.ModTime()); err != nil {
+	if err := copyFile(src.Path, dst.Path, srcInfo.Mode().Perm(), srcInfo.ModTime()); errors.Is(err, os.ErrExist) {
+		// Created after the check above.
+		return errorResult(fmt.Sprintf("destination already exists: %s", input.Destination)), CopyFileOutput{}, nil
+	} else if err != nil {
 		return errorResult(fmt.Sprintf("failed to copy file: %v", err)), CopyFileOutput{}, nil
 	}
 

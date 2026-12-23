@@ -39,6 +39,9 @@ func TestFIFODoesNotHang(t *testing.T) {
 		if res, _, _ := h.HandleDetectLineEndings(ctx, nil, DetectLineEndingsInput{Path: fifo, Encoding: "utf-8"}); !res.IsError {
 			t.Error("manage_line_endings took a FIFO for a file")
 		}
+		if res, _, _ := h.HandleCopyFile(ctx, nil, CopyFileInput{Source: fifo, Destination: filepath.Join(dir, "copy")}); !res.IsError {
+			t.Error("copy_file took a FIFO for a file")
+		}
 	}()
 	select {
 	case <-done:

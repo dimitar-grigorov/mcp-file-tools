@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `write_file` into a missing folder says so and names `create_directory`.
 - `edit_file` no longer counts a BOM as part of line 1, so a patch or an edit that starts there matches.
 - `edit_file` refuses an explicit `encoding` that contradicts the file's BOM instead of writing single bytes under it.
+- `copy_file`, `move_file` and the `.bak` of `convert_encoding` no longer replace a destination that appears during the call.
+- `copy_file` refuses a FIFO or device instead of hanging.
 - A rewrite or a copy keeps group write on Linux and macOS under umask 022.
 
 ## [4.7.0] - 2026-12-05

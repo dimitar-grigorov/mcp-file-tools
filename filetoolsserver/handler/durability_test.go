@@ -78,8 +78,8 @@ func TestCommitWithBackup_KeepsTargetInPlace(t *testing.T) {
 	}
 }
 
-// A stale backup must survive until the new one is committed, then be replaced.
-func TestCommitWithBackup_ReplacesStaleBackup(t *testing.T) {
+// A backup already there may be the only copy of the original: it is kept, and the file is not rewritten.
+func TestCommitWithBackup_KeepsExistingBackup(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "file.txt")
 	backupPath := target + ".bak"
@@ -92,16 +92,18 @@ func TestCommitWithBackup_ReplacesStaleBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := commitBytes(target, []byte("updated"), rewriteOptions{backupPath: backupPath}); err != nil {
-		t.Fatal(err)
+	err := commitBytes(target, []byte("updated"), rewriteOptions{backupPath: backupPath})
+	if err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Fatalf("err = %v, want a refusal naming the backup", err)
 	}
-
-	got, err := os.ReadFile(backupPath)
-	if err != nil {
-		t.Fatal(err)
+	if got, _ := os.ReadFile(backupPath); string(got) != "stale backup" {
+		t.Errorf("backup = %q, want it untouched", got)
 	}
-	if !bytes.Equal(got, original) {
-		t.Errorf("backup = %q, want %q", got, original)
+	if got, _ := os.ReadFile(target); !bytes.Equal(got, original) {
+		t.Errorf("target = %q, want %q", got, original)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 2 {
+		t.Errorf("directory contains %v, want only the file and its backup", entries)
 	}
 }
 

@@ -35,7 +35,7 @@ type rewriteTarget struct {
 type rewriteOptions struct {
 	expectedHash  string // contentHash the file must still have right before it is replaced; empty skips the check
 	forceWritable bool   // replace a read-only file, which stays read-only
-	backupPath    string // gets a copy of the old content first
+	backupPath    string // gets a copy of the old content first, unless something is already there
 }
 
 const readOnlyStop = "file is read-only — STOP, do NOT retry and do NOT attempt to change file attributes. "
@@ -106,7 +106,10 @@ func (t *rewriteTarget) commit(ctx context.Context, opts rewriteOptions, fill fu
 			}
 		}
 		if opts.backupPath != "" {
-			if err := backupCopy(t.path, opts.backupPath); err != nil {
+			if err := backupCopy(t.path, opts.backupPath); errors.Is(err, os.ErrExist) {
+				refused = errBackupExists(opts.backupPath)
+				return refused
+			} else if err != nil {
 				return fmt.Errorf("failed to create backup: %w", err)
 			}
 		}
@@ -250,8 +253,9 @@ func backupCopy(path, backupPath string) error {
 	return copyFile(path, backupPath, info.Mode().Perm(), info.ModTime())
 }
 
+// copyFile copies src to dst, which must not exist: a file that appeared there meanwhile is not replaced.
 func copyFile(src, dst string, mode os.FileMode, modTime time.Time) error {
-	srcFile, err := os.Open(src)
+	srcFile, _, err := openRegular(src)
 	if err != nil {
 		return err
 	}
@@ -263,7 +267,7 @@ func copyFile(src, dst string, mode os.FileMode, modTime time.Time) error {
 		if err := errors.Join(restoreMode(tempPath, mode), os.Chtimes(tempPath, modTime, modTime)); err != nil {
 			return err
 		}
-		return os.Rename(tempPath, dst)
+		return renameNoReplace(tempPath, dst)
 	})
 }
 
