@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The hint to use the built-in tools no longer appears for pure ASCII files.
 - More guessed parameter names work: `start_line`, `end_line`, `length` beside `offset`, `line_endings`, `target`, `action: "check"`.
 - The update check works after `go install`, and in Docker when built with `--build-arg VERSION`.
+- **Behaviour change:** a read-only file gets the same "STOP, ask the user" answer from `write_file`, `convert_encoding`, `manage_bom` and `manage_line_endings` as from `edit_file`, on Linux and macOS too, where they used to replace it.
+- `write_file` into a missing folder says so and names `create_directory`.
+- A rewrite or a copy keeps group write on Linux and macOS under umask 022.
 
 ## [4.7.0] - 2026-12-05
 

@@ -178,27 +178,23 @@ func (h *Handler) HandleChangeLineEndings(ctx context.Context, req *mcp.CallTool
 	if !v.Ok() {
 		return v.Result, ChangeLineEndingsOutput{}, nil
 	}
-	defer h.fileLocks.lock(v.Path)()
 
 	style := strings.ToLower(input.Style)
 	if style != LineEndingLF && style != LineEndingCRLF {
 		return errorResult("style must be \"lf\" or \"crlf\""), ChangeLineEndingsOutput{}, nil
 	}
 
+	// One handle for the BOM, the counting pass and the rewrite: what was checked is what is rewritten.
+	t, head, err := h.openTargetWithHead(v.Path)
+	if err != nil {
+		return errorResult(fmt.Sprintf("failed to read file: %v", err)), ChangeLineEndingsOutput{}, nil
+	}
+	defer t.close()
+	f, fileInfo := t.file, t.info
+
 	encResult, err := h.resolveEncoding(ctx, input.Encoding, v.Path)
 	if err != nil {
 		return errorResult(err.Error()), ChangeLineEndingsOutput{}, nil
-	}
-
-	// One handle for the BOM, the counting pass and the rewrite: what was checked is what is rewritten.
-	f, head, err := openWithHead(v.Path, 4)
-	if err != nil {
-		return errorResult(fmt.Sprintf("failed to read file: %v", err)), ChangeLineEndingsOutput{}, nil
-	}
-	defer f.Close()
-	fileInfo, err := f.Stat()
-	if err != nil {
-		return errorResult(fmt.Sprintf("failed to read file: %v", err)), ChangeLineEndingsOutput{}, nil
 	}
 
 	// UTF-16 and UTF-32 need code units; every other registered encoding is ASCII-transparent, so its line breaks are the bytes themselves.
@@ -250,8 +246,7 @@ func (h *Handler) HandleChangeLineEndings(ctx context.Context, req *mcp.CallTool
 		return r, ChangeLineEndingsOutput{}, nil
 	}
 
-	err = rewriteFileFrom(ctx, v.Path, func(w io.Writer) error {
-		defer f.Close() // gone before the rename over it
+	err = t.commit(ctx, rewriteOptions{}, func(w io.Writer) error {
 		if _, err := w.Write(bom); err != nil {
 			return err
 		}
@@ -262,7 +257,7 @@ func (h *Handler) HandleChangeLineEndings(ctx context.Context, req *mcp.CallTool
 		return c.finish()
 	})
 	if err != nil {
-		return errorResult(fmt.Sprintf("failed to write file: %v", err)), ChangeLineEndingsOutput{}, nil
+		return errorResult(err.Error()), ChangeLineEndingsOutput{}, nil
 	}
 
 	return &mcp.CallToolResult{}, ChangeLineEndingsOutput{

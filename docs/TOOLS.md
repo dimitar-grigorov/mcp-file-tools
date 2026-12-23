@@ -15,6 +15,14 @@ full syntax: negation, anchoring, dir-only, `**`) and skip `.git`. As in git, a 
 `.gitignore` is not read, and letter case is ignored on Windows and macOS. Pass
 `respectGitignore: false` to see everything. Trees without a `.gitignore` are unaffected.
 
+## Rewrites
+
+`write_file`, `edit_file`, `convert_encoding`, `manage_bom` and `manage_line_endings` replace a
+file the same way: the new content goes to a temp file beside it, which is renamed over it, and
+the file keeps its permissions. Calls on one file take turns. A read-only file is refused with
+a message that tells the agent to stop and ask the user; only `edit_file` can go on, with
+`forceWritable`, and the file is read-only again afterwards.
+
 ## Built-in name aliases
 
 Calls shaped like Claude Code's built-in Read/Write/Edit/Grep, and names models guess when
@@ -181,6 +189,8 @@ A file that is already mixed is repaired to whichever style is commoner.
 
 For a new file (or one with no line endings yet) the fallback is
 `MCP_DEFAULT_LINE_ENDINGS` (`crlf`/`lf`); unset, the content is written unchanged.
+
+The folder must exist: a write into a missing one fails and names `create_directory`.
 
 Use `crlf`/`lf` to force a style, or `asis` for byte-for-byte writes.
 

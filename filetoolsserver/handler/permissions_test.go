@@ -231,27 +231,3 @@ func TestCopyFile_PreservesPermissions(t *testing.T) {
 		t.Errorf("copy should preserve permissions, expected 0751, got %o", dstInfo.Mode().Perm())
 	}
 }
-
-func TestGetFileMode_ExistingFile(t *testing.T) {
-	skipOnWindows(t)
-
-	tempDir := t.TempDir()
-	testFile := filepath.Join(tempDir, "test.txt")
-
-	// Create file with specific permissions
-	if err := os.WriteFile(testFile, []byte("test"), 0600); err != nil {
-		t.Fatal(err)
-	}
-
-	mode := getFileMode(testFile)
-	if mode != 0600 {
-		t.Errorf("expected 0600, got %o", mode)
-	}
-}
-
-func TestGetFileMode_NonExistentFile(t *testing.T) {
-	mode := getFileMode("/nonexistent/path/file.txt")
-	if mode != DefaultFileMode {
-		t.Errorf("expected default mode %o, got %o", DefaultFileMode, mode)
-	}
-}

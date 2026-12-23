@@ -120,17 +120,15 @@ func (h *Handler) convertOne(ctx context.Context, path string, input ConvertEnco
 		res.Error = v.Err.Error()
 		return res
 	}
-	defer h.fileLocks.lock(v.Path)()
-
-	originalMode := getFileMode(v.Path)
 
 	// One handle for detection, the BOM and every pass of the conversion.
-	f, info, err := openRegular(v.Path)
+	t, err := h.openTarget(v.Path, true)
 	if err != nil {
 		res.Error = fmt.Sprintf("failed to read file: %v", err)
 		return res
 	}
-	defer f.Close()
+	defer t.close()
+	f, info := t.file, t.info
 
 	sourceEncodingName, sourceBOM, errMsg := convertSource(ctx, f, info.Size(), v.Path, input)
 	if errMsg != "" {
@@ -152,8 +150,12 @@ func (h *Handler) convertOne(ctx context.Context, path string, input ConvertEnco
 		sourceBOMSize = encoding.BOMSize(sourceBOM.Type)
 	}
 
+	backupPath := ""
+	if input.Backup {
+		backupPath = v.Path + ".bak"
+	}
 	// decide runs once the stream is through: the file is rewritten only when the bytes differ.
-	decide := func(same bool) (commit bool, backupPath string, err error) {
+	decide := func(same bool) error {
 		res.HasBOM = hasBOM
 		if hasBOM {
 			res.BOMType = canonicalCharset(targetEncodingName)
@@ -161,31 +163,28 @@ func (h *Handler) convertOne(ctx context.Context, path string, input ConvertEnco
 		// Nothing to do if the target bytes match what is already on disk
 		if same {
 			res.Message = fmt.Sprintf("%s is already %s, left unchanged", path, targetEncodingName)
-			return false, "", nil
+			return nil
 		}
-		if input.Backup {
-			backupPath = v.Path + ".bak"
-			// A repeat run would replace the only copy of the original with an already converted file.
+		if backupPath != "" {
+			// Said before anything is staged, and by a dry run too; the commit refuses again if one appears meanwhile.
 			if _, err := os.Lstat(backupPath); err == nil {
-				return false, "", fmt.Errorf("backup %s already exists and may be the only copy of the original. NOTHING was changed. The file may already be converted: read it before retrying, and move the backup aside only if it is not", backupPath)
+				return errBackupExists(backupPath)
 			}
 			res.BackupPath = backupPath
 		}
 		res.Changed = true
-		return !input.DryRun, backupPath, nil
+		return nil
 	}
 	// failure is what the conversion or the backup check reported; any other error is the write itself failing.
 	failure := ""
-	convert := func(w io.Writer, probe bool) (bool, string, error) {
+	convert := func(w io.Writer, probe bool) error {
 		same, err := convertStream(f, v.Path, sourceBOMSize, sourceEncodingName, targetEncodingName, targetBOM, w, probe)
 		if errors.Is(err, errOutputDiffers) {
-			return false, "", err
+			return err
 		}
 		if err == nil {
-			var commit bool
-			var backupPath string
-			if commit, backupPath, err = decide(same); err == nil {
-				return commit, backupPath, nil
+			if err = decide(same); err == nil {
+				return nil
 			}
 		}
 		failure = err.Error()
@@ -196,18 +195,15 @@ func (h *Handler) convertOne(ctx context.Context, path string, input ConvertEnco
 			res.UnsupportedCount = ue.Total
 			failure = fmt.Sprintf("failed to encode to %s: %v", targetEncodingName, err)
 		}
-		return false, "", err
+		return err
 	}
 
 	if input.DryRun {
-		_, _, err = convert(io.Discard, false)
+		err = convert(io.Discard, false)
 	} else {
 		// Compared first, up to the first byte that differs: a conversion that changes nothing needs no temp file, so no room or write access for one.
-		if _, _, err = convert(io.Discard, true); errors.Is(err, errOutputDiffers) {
-			err = atomicWriteFrom(v.Path, originalMode, func(w io.Writer) (bool, string, error) {
-				defer f.Close() // gone before the rename over it
-				return convert(w, false)
-			})
+		if err = convert(io.Discard, true); errors.Is(err, errOutputDiffers) {
+			err = t.commit(ctx, rewriteOptions{backupPath: backupPath}, func(w io.Writer) error { return convert(w, false) })
 		}
 	}
 	if err != nil {
@@ -215,7 +211,7 @@ func (h *Handler) convertOne(ctx context.Context, path string, input ConvertEnco
 		res.BackupPath = ""
 		res.Error = failure
 		if failure == "" {
-			res.Error = fmt.Sprintf("failed to write converted file: %v", err)
+			res.Error = err.Error()
 		}
 		return res
 	}

@@ -6,6 +6,7 @@ package handler
 import (
 	"context"
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/dimitar-grigorov/mcp-file-tools/v4/internal/encoding"
@@ -17,7 +18,11 @@ func (h *Handler) HandleWriteFile(ctx context.Context, req *mcp.CallToolRequest,
 	if !v.Ok() {
 		return v.Result, WriteFileOutput{}, nil
 	}
-	defer h.fileLocks.lock(v.Path)()
+	t, err := h.openTarget(v.Path, false)
+	if err != nil {
+		return errorResult(fmt.Sprintf("failed to write file: %v", err)), WriteFileOutput{}, nil
+	}
+	defer t.close()
 
 	// Resolve the BOM policy before anything mutates the file
 	policy, err := parseBOMPolicy(input.BOM)
@@ -81,12 +86,12 @@ func (h *Handler) HandleWriteFile(ctx context.Context, req *mcp.CallToolRequest,
 		return r, WriteFileOutput{}, nil
 	}
 
-	// Checked last, right before the rename, to keep the window for another writer small; nothing above touches the file.
-	if err := checkExpectedHashOfFile(input.ExpectedHash, v.Path); err != nil {
+	err = t.commit(ctx, rewriteOptions{expectedHash: input.ExpectedHash}, func(w io.Writer) error {
+		_, err := w.Write(contentToWrite)
+		return err
+	})
+	if err != nil {
 		return errorResult(err.Error()), WriteFileOutput{}, nil
-	}
-	if err := rewriteFile(v.Path, contentToWrite); err != nil {
-		return errorResult(fmt.Sprintf("failed to write file: %v", err)), WriteFileOutput{}, nil
 	}
 
 	var output WriteFileOutput
@@ -111,7 +116,7 @@ func (h *Handler) HandleWriteFile(ctx context.Context, req *mcp.CallToolRequest,
 	if encodingFrom == encodingFromDefault {
 		output.Message += h.utf8TransitionNotice()
 	}
-	if hint := h.plainUTF8HintFor(v.Path, encodingName, output.HasBOM); hint != "" {
+	if hint := h.plainUTF8HintFor(v.Path, encodingName, contentToWrite, output.HasBOM); hint != "" {
 		output.Message += " " + hint
 	}
 	return &mcp.CallToolResult{}, output, nil

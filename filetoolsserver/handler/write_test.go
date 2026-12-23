@@ -529,3 +529,18 @@ func TestHandleWriteFile_ExplicitEncodingOverridesExisting(t *testing.T) {
 		t.Errorf("expected CP1251 bytes %v, got %v", expectedCP1251, written)
 	}
 }
+
+func TestHandleWriteFile_MissingFolderNamesCreateDirectory(t *testing.T) {
+	dir := t.TempDir()
+	h := NewHandler([]string{dir})
+	path := filepath.Join(dir, "missing", "new.txt")
+
+	result, _, _ := h.HandleWriteFile(context.Background(), nil, WriteFileInput{Path: path, Content: "text"})
+	text := hashResultText(result)
+	if !result.IsError || !strings.Contains(text, "create_directory") || !strings.Contains(text, "missing does not exist") {
+		t.Errorf("want the missing folder and create_directory named, got %q", text)
+	}
+	if strings.Contains(text, ".tmp") {
+		t.Errorf("the answer names the temp file: %q", text)
+	}
+}

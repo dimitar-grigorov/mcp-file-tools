@@ -244,15 +244,3 @@ func fileIsValidUTF8(path string) bool {
 	}
 	return validator.Valid()
 }
-
-// fileHasNonASCII reports a byte outside ASCII; an unreadable file has none.
-func fileHasNonASCII(path string) bool {
-	f, _, err := openRegular(path)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	validator := &textstream.UTF8Validator{}
-	_, _ = io.Copy(validator, f)
-	return validator.NonASCII()
-}

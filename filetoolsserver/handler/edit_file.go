@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"os"
 	"regexp"
 	"strconv"
@@ -80,9 +81,11 @@ func (h *Handler) HandleEditFile(ctx context.Context, req *mcp.CallToolRequest, 
 	if !v.Ok() {
 		return v.Result, EditFileOutput{}, nil
 	}
-	defer h.fileLocks.lock(v.Path)()
-
-	originalMode := getFileMode(v.Path)
+	t, err := h.openTarget(v.Path, true)
+	if err != nil {
+		return errorResult(fmt.Sprintf("failed to read file: %v", err)), EditFileOutput{}, nil
+	}
+	defer t.close()
 
 	// The same sampled detection write_file and read_text_file use, so the three agree on one file.
 	encodingName, _, err := h.resolveWriteEncoding(ctx, input.Encoding, v.Path)
@@ -93,17 +96,17 @@ func (h *Handler) HandleEditFile(ctx context.Context, req *mcp.CallToolRequest, 
 	// Matching and the diff work on the whole text, so an edit holds the file; only a real shortage of memory stops it.
 	var memory memoryOutlook
 	var decoded int64
-	if info, err := os.Stat(v.Path); err == nil && info.Size() >= largeFileFrom {
+	if size := t.info.Size(); size >= largeFileFrom {
 		// One more streamed pass, on large files only: the estimate has to be of the decoded text.
-		decoded = decodedSize(v.Path, encodingName, info.Size())
-		memory = measureMemory("edit_file", input.Path, info.Size(), editMemoryNeed(decoded), "in memory")
+		decoded = decodedSize(v.Path, encodingName, size)
+		memory = measureMemory("edit_file", input.Path, size, editMemoryNeed(decoded), "in memory")
 		// The estimate only earns a warning. What stops an edit is the text and its edited copy not fitting at all.
 		if r := memory.refuseEdit(input.Path, editMemoryFloor(decoded, input.Edits, nil)); r != nil {
 			return r, EditFileOutput{}, nil
 		}
 	}
 
-	source, err := loadForEdit(v.Path, encodingName, decoded)
+	source, err := loadForEdit(t.file, encodingName, decoded)
 	if errors.Is(err, ErrBinaryFile) {
 		return errorResult(binaryFileError(input.Path, encodingName).Error() + ". NOTHING was changed."), EditFileOutput{}, nil
 	}
@@ -126,9 +129,9 @@ func (h *Handler) HandleEditFile(ctx context.Context, req *mcp.CallToolRequest, 
 		}
 	}
 
-	readOnly := isReadOnly(originalMode)
-	if readOnly && (input.ForceWritable == nil || !*input.ForceWritable) {
-		return errorResult("file is read-only — STOP, do NOT retry and do NOT attempt to change file attributes. Ask the user whether to proceed with forceWritable: true, or skip this file"), EditFileOutput{}, nil
+	forceWritable := input.ForceWritable != nil && *input.ForceWritable
+	if t.readOnly() && !forceWritable {
+		return errorResult(readOnlyStop + "Ask the user whether to proceed with forceWritable: true, or skip this file"), EditFileOutput{}, nil
 	}
 	readOnlyCleared := false
 
@@ -175,23 +178,19 @@ func (h *Handler) HandleEditFile(ctx context.Context, req *mcp.CallToolRequest, 
 		if r := cancelled(ctx); r != nil {
 			return r, EditFileOutput{}, nil
 		}
-		// Cleared only now, so an edit that fails to match leaves the file read-only.
-		if readOnly {
-			if err := clearReadOnly(v.Path, originalMode); err != nil {
-				return errorResult(fmt.Sprintf("failed to clear read-only flag: %v", err)), EditFileOutput{}, nil
-			}
-			readOnlyCleared = true
-			slog.Info("cleared read-only flag", "path", input.Path)
-		}
-		writtenHash, err := writeEdited(v.Path, modifiedContent, encodingName, eolStyle, originalMode)
+		hasher := sha256.New()
+		// The file's hash was compared above, with the text in hand; the commit looks again right before the rename.
+		err := t.commit(ctx, rewriteOptions{expectedHash: input.ExpectedHash, forceWritable: forceWritable}, func(w io.Writer) error {
+			return writeEdited(io.MultiWriter(w, hasher), modifiedContent, encodingName, eolStyle)
+		})
 		if err != nil {
-			if readOnlyCleared {
-				_ = os.Chmod(v.Path, originalMode)
-			}
-			return errorResult(fmt.Sprintf("failed to write file: %v", err)), EditFileOutput{}, nil
+			return errorResult(err.Error()), EditFileOutput{}, nil
+		}
+		if readOnlyCleared = t.readOnly(); readOnlyCleared {
+			slog.Info("edited a read-only file", "path", input.Path)
 		}
 		if input.ExpectedHash != "" {
-			newHash = writtenHash
+			newHash = hex.EncodeToString(hasher.Sum(nil)[:contentHashBytes])
 		}
 	}
 
@@ -238,16 +237,17 @@ type editSource struct {
 
 // loadForEdit decodes the file into one LF-normalised string in a single pass. The raw bytes are hashed and validated as they go by,
 // and the drift check re-encodes the decoded stream against the file, so nothing but the text itself is ever held.
-func loadForEdit(path, encodingName string, decodedHint int64) (editSource, error) {
-	f, info, err := openRegular(path)
+func loadForEdit(f *os.File, encodingName string, decodedHint int64) (editSource, error) {
+	info, err := f.Stat()
 	if err != nil {
 		return editSource{}, err
 	}
-	defer f.Close()
 
 	hasher := sha256.New()
 	validator := &textstream.UTF8Validator{}
-	br, err := textstream.NewReader(io.TeeReader(f, io.MultiWriter(hasher, validator)), encodingName)
+	// Section readers give the text and the drift check each its own position in the one handle.
+	raw := io.NewSectionReader(f, 0, math.MaxInt64)
+	br, err := textstream.NewReader(io.TeeReader(raw, io.MultiWriter(hasher, validator)), encodingName)
 	if err != nil {
 		return editSource{}, err
 	}
@@ -267,8 +267,7 @@ func loadForEdit(path, encodingName string, decodedHint int64) (editSource, erro
 	text.Grow(int(grow))
 	// On utf-8 text one byte per unit is right: CR and LF are single bytes in it. Counting here is on decoded text, as UTF-16 needs.
 	eol := newEOLConverter(&text, LineEndingLF, 1, false)
-	drift := newDriftCheck(path, encodingName)
-	defer drift.close()
+	drift := newDriftCheck(f, encodingName)
 	if _, err := io.Copy(io.MultiWriter(eol, drift), br); err != nil {
 		return editSource{}, err
 	}
@@ -289,23 +288,19 @@ func loadForEdit(path, encodingName string, decodedHint int64) (editSource, erro
 // driftCheck reports whether the unedited text encodes back to other bytes, which the text diff cannot show: duplicate code points in Shift_JIS or Big5, escapes in ISO-2022-JP.
 // It encodes the decoded stream and compares it with the file as it goes. A failure to encode is not drift; the write will name it.
 type driftCheck struct {
-	orig    *os.File
 	sink    *compareWriter
 	encoded io.WriteCloser
 	failed  bool
 }
 
-func newDriftCheck(path, encodingName string) *driftCheck {
+func newDriftCheck(f *os.File, encodingName string) *driftCheck {
 	d := &driftCheck{failed: true}
 	if encoding.IsUTF8(encodingName) {
 		return d
 	}
-	orig, err := os.Open(path)
-	if err != nil {
-		return d
-	}
-	d.orig = orig
+	orig := io.NewSectionReader(f, 0, math.MaxInt64)
 	d.sink = &compareWriter{w: io.Discard, orig: bufio.NewReaderSize(orig, textstream.BufferSize), equal: true}
+	var err error
 	if d.encoded, err = textstream.NewWriter(d.sink, encodingName); err == nil {
 		d.failed = false
 	}
@@ -327,12 +322,6 @@ func (d *driftCheck) drifted() bool {
 		return false
 	}
 	return !d.sink.same()
-}
-
-func (d *driftCheck) close() {
-	if d.orig != nil {
-		d.orig.Close()
-	}
 }
 
 // createUnifiedDiff diffs only the lines between the first and the last change, so its cost follows the edit rather than the file.
@@ -390,38 +379,30 @@ func trimCommonLines(a, b string, context int) (string, string, int) {
 	return a[:len(a)-suffix], b[:len(b)-suffix], skipped
 }
 
-// writeEdited streams content to path in the file's line-ending style and encoding, and returns the short hash of the bytes written; mode is read before any read-only flag is cleared.
-func writeEdited(path, content, encodingName, lineEndingStyle string, mode os.FileMode) (string, error) {
-	hasher := sha256.New()
-	err := atomicWriteFrom(path, mode, func(w io.Writer) (bool, string, error) {
-		encoded, err := textstream.NewWriter(io.MultiWriter(w, hasher), encodingName)
-		if err != nil {
-			return false, "", err
-		}
-		// On utf-8 text one byte per unit is right: CR and LF are single bytes in it.
-		eol := newEOLConverter(encoded, lineEndingStyle, 1, false)
-		if err = writeText(eol, content); err == nil {
-			err = eol.finish()
-		}
-		if err == nil {
-			err = encoded.Close()
-		}
-		if err != nil {
-			// The encoder stops at the first character it lacks; name them all, as a failed write always did.
-			if enc, ok := encoding.Get(encodingName); ok {
-				if bad := encoding.FindUnsupported(content, enc, encodingName); bad != nil {
-					return false, "", fmt.Errorf("failed to encode content to %s: %w", encodingName, bad)
-				}
-			}
-			// Anything else is the write itself failing, a full disk for one.
-			return false, "", err
-		}
-		return true, "", nil
-	})
+// writeEdited streams content to w in the file's line-ending style and encoding.
+func writeEdited(w io.Writer, content, encodingName, lineEndingStyle string) error {
+	encoded, err := textstream.NewWriter(w, encodingName)
 	if err != nil {
-		return "", err
+		return err
 	}
-	return hex.EncodeToString(hasher.Sum(nil)[:contentHashBytes]), nil
+	// On utf-8 text one byte per unit is right: CR and LF are single bytes in it.
+	eol := newEOLConverter(encoded, lineEndingStyle, 1, false)
+	if err = writeText(eol, content); err == nil {
+		err = eol.finish()
+	}
+	if err == nil {
+		err = encoded.Close()
+	}
+	if err != nil {
+		// The encoder stops at the first character it lacks; name them all, as a failed write always did.
+		if enc, ok := encoding.Get(encodingName); ok {
+			if bad := encoding.FindUnsupported(content, enc, encodingName); bad != nil {
+				return fmt.Errorf("failed to encode content to %s: %w", encodingName, bad)
+			}
+		}
+	}
+	// Anything else is the write itself failing, a full disk for one.
+	return err
 }
 
 // writeText writes s in buffer-sized pieces, so a large text is never copied whole into a byte slice.
@@ -438,10 +419,4 @@ func writeText(w io.Writer, s string) error {
 
 func isReadOnly(mode os.FileMode) bool {
 	return mode&0200 == 0
-}
-
-// clearReadOnly adds owner write permission to the file.
-func clearReadOnly(path string, currentMode os.FileMode) error {
-	newMode := currentMode | 0200
-	return os.Chmod(path, newMode)
 }

@@ -6,8 +6,10 @@ package handler
 import (
 	"log/slog"
 	"os"
+	"slices"
 	"sync"
 	"sync/atomic"
+	"unicode/utf8"
 
 	"github.com/dimitar-grigorov/mcp-file-tools/v4/internal/config"
 	"github.com/dimitar-grigorov/mcp-file-tools/v4/internal/encoding"
@@ -47,9 +49,9 @@ const plainUTF8HintCap = 1024
 const plainUTF8Hint = "This file is plain utf-8 with no BOM, so your built-in file tools handle it correctly — " +
 	"prefer them for it. These encoding-aware tools are for non-utf-8 files."
 
-// plainUTF8HintFor gives the hint for the file at path. Not for pure ASCII: in a legacy project the built-in tools would add utf-8 to it.
-func (h *Handler) plainUTF8HintFor(path, encodingName string, hasBOM bool) string {
-	if hasBOM || !encoding.IsUTF8(encodingName) || !fileHasNonASCII(path) {
+// plainUTF8HintFor gives the hint for the file at path, just written with these bytes. Not for pure ASCII: in a legacy project the built-in tools would add utf-8 to it.
+func (h *Handler) plainUTF8HintFor(path, encodingName string, written []byte, hasBOM bool) string {
+	if hasBOM || !encoding.IsUTF8(encodingName) || !slices.ContainsFunc(written, func(b byte) bool { return b >= utf8.RuneSelf }) {
 		return ""
 	}
 	return h.plainUTF8HintOnce(path)
@@ -198,13 +200,4 @@ func (h *Handler) validateEntryPath(path string) (string, error) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	return security.ValidateEntryPath(path, h.allowedDirs)
-}
-
-// getFileMode returns the file's current permissions, or DefaultFileMode if file doesn't exist.
-func getFileMode(path string) os.FileMode {
-	info, err := os.Stat(path)
-	if err != nil {
-		return DefaultFileMode
-	}
-	return info.Mode().Perm()
 }

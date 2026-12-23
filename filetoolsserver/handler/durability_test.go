@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -15,8 +16,21 @@ import (
 	"time"
 )
 
+// commitBytes replaces path with data through the shared path, as a tool does.
+func commitBytes(path string, data []byte, opts rewriteOptions) error {
+	target, err := NewHandler([]string{filepath.Dir(path)}).openTarget(path, false)
+	if err != nil {
+		return err
+	}
+	defer target.close()
+	return target.commit(context.Background(), opts, func(w io.Writer) error {
+		_, err := w.Write(data)
+		return err
+	})
+}
+
 // The backup must be a copy: renaming the original away leaves a window where a crash loses the file.
-func TestAtomicWriteWithBackup_KeepsTargetInPlace(t *testing.T) {
+func TestCommitWithBackup_KeepsTargetInPlace(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "file.txt")
 	backupPath := target + ".bak"
@@ -32,7 +46,7 @@ func TestAtomicWriteWithBackup_KeepsTargetInPlace(t *testing.T) {
 		t.Skipf("hard links unsupported here: %v", err)
 	}
 
-	if err := atomicWriteWithBackup(target, []byte("updated content"), 0644, backupPath); err != nil {
+	if err := commitBytes(target, []byte("updated content"), rewriteOptions{backupPath: backupPath}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -65,7 +79,7 @@ func TestAtomicWriteWithBackup_KeepsTargetInPlace(t *testing.T) {
 }
 
 // A stale backup must survive until the new one is committed, then be replaced.
-func TestAtomicWriteWithBackup_ReplacesStaleBackup(t *testing.T) {
+func TestCommitWithBackup_ReplacesStaleBackup(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "file.txt")
 	backupPath := target + ".bak"
@@ -78,7 +92,7 @@ func TestAtomicWriteWithBackup_ReplacesStaleBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := atomicWriteWithBackup(target, []byte("updated"), 0644, backupPath); err != nil {
+	if err := commitBytes(target, []byte("updated"), rewriteOptions{backupPath: backupPath}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -91,11 +105,11 @@ func TestAtomicWriteWithBackup_ReplacesStaleBackup(t *testing.T) {
 	}
 }
 
-func TestAtomicWriteFile_LeavesNoTempFiles(t *testing.T) {
+func TestCommit_LeavesNoTempFiles(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "file.txt")
 
-	if err := atomicWriteFile(target, []byte("content"), 0644); err != nil {
+	if err := commitBytes(target, []byte("content"), rewriteOptions{}); err != nil {
 		t.Fatal(err)
 	}
 
