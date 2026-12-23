@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Plugin: a failed start tells the client why, instead of only closing the connection.
 - `list_allowed_directories` says why no folder is allowed, and how to add one in Claude Code and in Codex.
 - The update notice reaches the model in Codex too, and says that Codex updates the plugin by itself.
+- The update steps for the Claude Code plugin are one command.
 
 ## [4.7.0] - 2026-12-05
 

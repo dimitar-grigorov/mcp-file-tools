@@ -93,7 +93,7 @@ func TestUpdateStepsPerInstall(t *testing.T) {
 			name:    "plugin gets plugin commands only",
 			env:     install.Env{Client: install.ClaudeCode, Method: install.Plugin},
 			want:    []string{"claude plugin update mcp-file-tools@mcp-file-tools"},
-			notWant: []string{"re-download"},
+			notWant: []string{"re-download", "marketplace update"},
 		},
 		{
 			name:    "codex plugin gets codex commands only",

@@ -127,7 +127,6 @@ func updateSteps(env install.Env) string {
 	}
 	if env.Method == install.Plugin {
 		return "Update the plugin:\n" +
-			"  claude plugin marketplace update mcp-file-tools\n" +
 			"  claude plugin update mcp-file-tools@mcp-file-tools\n" +
 			"Instructions: " + RepoURL + "#updating-the-plugin"
 	}
