@@ -25,8 +25,9 @@ exactly. The schema never lists an alias, and an alias never overrides its canon
 |---|---|---|
 | `read_text_file`, `write_file`, `edit_file` | `file_path` | `path` |
 | `read_text_file` | `head`, `maxLines` | `limit` |
-| `read_text_file` | `startLine` / `endLine` (inclusive) | `offset` / `limit` |
-| `write_file` | `lineEnding` | `lineEndings` |
+| `read_text_file` | `length`, beside `offset` | `limit` |
+| `read_text_file` | `startLine` / `endLine`, `start_line` / `end_line` (inclusive) | `offset` / `limit` |
+| `write_file` | `lineEnding`, `line_endings` | `lineEndings` |
 | `edit_file` | flat `old_string`/`new_string`/`replace_all`, or `oldText`/`newText`/`replaceAll` | one-entry `edits` |
 | `grep_text_files` | `path`, a string or an array | `paths` |
 | `grep_text_files` | `-A` / `-B` | `contextAfter` / `contextBefore` |
@@ -37,7 +38,8 @@ exactly. The schema never lists an alias, and an alias never overrides its canon
 | `grep_text_files` | `output_mode` | `outputMode` |
 | `grep_text_files` | `filePattern` | `include` |
 | `grep_text_files` | `-n`, `lineNumbers`; `isRegex`/`useRegex`/`regex` when true | dropped |
-| `manage_line_endings` | `lineEnding`, `lineEndings` | `style` |
+| `manage_line_endings` | `lineEnding`, `lineEndings`, `target` | `style` |
+| `manage_line_endings` | `action` `"check"` | `action` `"detect"` |
 | `convert_encoding` | `fromEncoding`, `from_encoding` / `toEncoding`, `to_encoding` | `from` / `to` |
 | `convert_encoding` | `addBom` true / false | `bom` `"always"` / `"never"` |
 | `tree` | `depth` | `maxDepth` |
@@ -91,8 +93,8 @@ Read file contents with automatic encoding detection and optional partial readin
 `expectedHash` to `edit_file` or `write_file` so they fail if the file changed.
 
 The response may carry a `hint` field: it reports a file that already has
-**mixed** line endings, and — once per file — notes that a plain utf-8 file with
-no BOM is better handled by the agent's own built-in tools.
+**mixed** line endings, and — once per file — notes that a utf-8 file with
+no BOM and at least one non-ASCII character is better handled by the agent's own built-in tools.
 
 `totalLines` counts newline-terminated lines: a trailing newline does not add an empty final line, and an empty file is `0`. (Matches `manage_line_endings`.)
 
@@ -528,7 +530,8 @@ rather than matching everything, and an invalid regex is reported by name.
 ```
 
 `filesSearched` counts the files actually read: a full page stops the search, so
-a truncated result reports fewer than it collected.
+a truncated result reports fewer than it collected. `line` counts LF and CRLF line ends, as
+`read_text_file` does; a lone CR is part of the line.
 
 Files are streamed, so size does not matter and no file is too large to search. A binary
 file is skipped after its first 8 KB (a NUL character, invalid utf-8 or dense control

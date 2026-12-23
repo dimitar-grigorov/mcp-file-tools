@@ -38,8 +38,8 @@ func TestLines_Terminators(t *testing.T) {
 		{"lf", "a\nb\n", []string{"a", "b"}},
 		{"no final newline", "a\nb", []string{"a", "b"}},
 		{"crlf", "a\r\nb\r\n", []string{"a", "b"}},
-		{"lone cr", "a\rb\rc", []string{"a", "b", "c"}},
-		{"mixed with blank lines", "a\n\r\n\rb", []string{"a", "", "", "b"}},
+		{"lone cr is text", "a\rb\r\nc\r", []string{"a\rb", "c\r"}},
+		{"mixed with blank lines", "a\n\r\n\rb", []string{"a", "", "\rb"}},
 		{"only a newline", "\n", []string{""}},
 	}
 	for _, tt := range tests {
@@ -164,6 +164,10 @@ func TestLines_LineOfExactlyThePieceSizeIsNotCut(t *testing.T) {
 		if len(got) != 2 || got[1] != full || cuts[1] {
 			t.Errorf("%q: got %q, cut %v; want the line whole and not cut", text, got, cuts)
 		}
+	}
+	// The CR that fills a piece still belongs to the line end.
+	if got, _ := scanAll(t, iotest.OneByteReader(strings.NewReader(full[1:]+"\r\nnext")), 15); len(got) != 2 || got[0] != full[1:] {
+		t.Errorf("CR as the last byte of a piece: got %q", got)
 	}
 	// One byte more and it is two pieces.
 	if got, cuts := scanAll(t, strings.NewReader(full+"b"), 15); len(got) != 2 || !cuts[0] || cuts[1] {

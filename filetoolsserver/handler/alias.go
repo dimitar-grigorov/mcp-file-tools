@@ -28,10 +28,17 @@ func aliasBuiltinArgs(tool string, raw json.RawMessage) json.RawMessage {
 		renameArg(m, "file_path", "path")
 		renameArg(m, "head", "limit")
 		renameArg(m, "maxLines", "limit")
+		renameArg(m, "start_line", "startLine")
+		renameArg(m, "end_line", "endLine")
+		// Beside a line offset, length is a line count; alone it could mean characters, and the hint asks.
+		if _, ok := m["offset"]; ok {
+			renameArg(m, "length", "limit")
+		}
 		aliasLineRange(m)
 	case "write_file":
 		renameArg(m, "file_path", "path")
 		renameArg(m, "lineEnding", "lineEndings")
+		renameArg(m, "line_endings", "lineEndings")
 	case "edit_file":
 		renameArg(m, "file_path", "path")
 		aliasFlatEdit(m, "old_string", "new_string", "replace_all")
@@ -39,6 +46,11 @@ func aliasBuiltinArgs(tool string, raw json.RawMessage) json.RawMessage {
 	case "manage_line_endings":
 		renameArg(m, "lineEnding", "style")
 		renameArg(m, "lineEndings", "style")
+		renameArg(m, "target", "style")
+		var action string
+		if json.Unmarshal(m["action"], &action) == nil && strings.EqualFold(strings.TrimSpace(action), "check") {
+			m["action"] = json.RawMessage(`"detect"`)
+		}
 	case "convert_encoding":
 		renameArg(m, "fromEncoding", "from")
 		renameArg(m, "from_encoding", "from")

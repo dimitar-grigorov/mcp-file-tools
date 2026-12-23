@@ -74,6 +74,9 @@ func TestGuessedNamesReachTheHandler(t *testing.T) {
 		{"head as a string", "read_text_file", `{"path":` + p + `,"head":"2"}`, []string{`"one\ntwo\n"`}, []string{"three"}},
 		{"maxLines", "read_text_file", `{"path":` + p + `,"maxLines":1}`, []string{"one"}, []string{"two"}},
 		{"startLine and endLine", "read_text_file", `{"path":` + p + `,"startLine":"2","endLine":"3"}`, []string{`"two\nthree\n"`}, []string{"one", "four"}},
+		{"start_line and end_line", "read_text_file", `{"path":` + p + `,"start_line":2,"end_line":3}`, []string{`"two\nthree\n"`}, []string{"one", "four"}},
+		{"length beside offset", "read_text_file", `{"path":` + p + `,"offset":2,"length":"1"}`, []string{`"two\n"`}, []string{"one", "three"}},
+		{"action check", "manage_line_endings", `{"path":` + p + `,"action":"check"}`, []string{`"style":"lf"`}, nil},
 		{"grep guesses", "grep_text_files", `{"path":` + d + `,"pattern":"TWO","filePattern":"*.txt","ignoreCase":"true","contextLines":"1","maxResults":"5","lineNumbers":"true","isRegex":"true"}`, []string{`"text":"two"`, `"one"`, `"three"`}, nil},
 		{"-i as a string", "grep_text_files", `{"path":` + d + `,"pattern":"TWO","-i":"true"}`, []string{`"text":"two"`}, nil},
 		{"startLine 0 reads from line 1", "read_text_file", `{"path":` + p + `,"startLine":0,"endLine":2}`, []string{`"one\ntwo\n"`}, []string{"three"}},
@@ -113,6 +116,21 @@ func TestGuessedNamesChangeTheFile(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(eol); string(b) != "a\r\nb\r\n" {
 		t.Errorf("manage_line_endings lineEnding: got %q", b)
+	}
+
+	if text, isErr := call(t, cs, "manage_line_endings", `{"path":`+jsonPath(eol)+`,"action":"convert","target":"lf"}`); isErr {
+		t.Fatalf("manage_line_endings target: %s", text)
+	}
+	if b, _ := os.ReadFile(eol); string(b) != "a\nb\n" {
+		t.Errorf("manage_line_endings target: got %q", b)
+	}
+
+	snake := filepath.Join(dir, "snake.txt")
+	if text, isErr := call(t, cs, "write_file", `{"path":`+jsonPath(snake)+`,"content":"a\nb\n","line_endings":"crlf"}`); isErr {
+		t.Fatalf("write_file line_endings: %s", text)
+	}
+	if b, _ := os.ReadFile(snake); string(b) != "a\r\nb\r\n" {
+		t.Errorf("write_file line_endings: got %q", b)
 	}
 
 	w := filepath.Join(dir, "w.txt")
@@ -202,6 +220,7 @@ func TestUnknownNameErrorNamesTheFix(t *testing.T) {
 		want       []string
 	}{
 		{"read_text_file", `{"path":` + p + `,"tail":"5"}`, []string{"tail", "totalLines", "offset", "path (required)", "limit"}},
+		{"read_text_file", `{"path":` + p + `,"length":5}`, []string{"length", "limit", "maxCharacters"}},
 		{"manage_line_endings", `{"path":` + p + `,"action":"convert","convert":"to_crlf"}`, []string{"convert", `style`, `"crlf"`}},
 		{"grep_text_files", `{"path":` + p + `,"pattern":"a.b","isRegex":"false"}`, []string{"isRegex", "always a regex"}},
 		{"search_files", `{"path":` + jsonPath(dir) + `,"query":"2427"}`, []string{"query", "grep_text_files", "missing required: pattern"}},

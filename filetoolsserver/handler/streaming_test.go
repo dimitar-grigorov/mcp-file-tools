@@ -216,9 +216,9 @@ func TestGrep_LongLineIsCutAroundTheMatch(t *testing.T) {
 func TestGrep_ContextAndLineNumbersOnStreamedLines(t *testing.T) {
 	dir := t.TempDir()
 	h := NewHandler([]string{dir})
-	path := filepath.Join(dir, "mac.txt")
-	// Lone CR line breaks, and no phantom line after the final one.
-	if err := os.WriteFile(path, []byte("one\rtwo\rhit\rfour\rfive\r"), 0644); err != nil {
+	path := filepath.Join(dir, "dos.txt")
+	// No phantom line after the final one.
+	if err := os.WriteFile(path, []byte("one\r\ntwo\r\nhit\r\nfour\r\nfive\r\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	ctx := context.Background()

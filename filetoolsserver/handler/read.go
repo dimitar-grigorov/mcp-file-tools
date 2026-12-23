@@ -99,8 +99,8 @@ func (h *Handler) HandleReadTextFile(ctx context.Context, req *mcp.CallToolReque
 			lineEndings.CRLFCount, lineEndings.LFCount))
 	}
 	// Never on a fallback: the file is utf-8 only because detection gave up, and the hint would send the model to tools that cannot read it.
-	if !encResult.fromFallback && read.validUTF8 {
-		if hint := h.plainUTF8HintFor(v.Path, encResult.name, read.bom.HasBOM); hint != "" {
+	if !encResult.fromFallback && read.validUTF8 && read.nonASCII && !read.bom.HasBOM {
+		if hint := h.plainUTF8HintOnce(v.Path); hint != "" {
 			hints = append(hints, hint)
 		}
 	}

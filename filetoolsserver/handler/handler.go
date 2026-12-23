@@ -47,11 +47,16 @@ const plainUTF8HintCap = 1024
 const plainUTF8Hint = "This file is plain utf-8 with no BOM, so your built-in file tools handle it correctly — " +
 	"prefer them for it. These encoding-aware tools are for non-utf-8 files."
 
-// Returns the hint the first time a path looks like plain utf-8, "" after that.
+// plainUTF8HintFor gives the hint for the file at path. Not for pure ASCII: in a legacy project the built-in tools would add utf-8 to it.
 func (h *Handler) plainUTF8HintFor(path, encodingName string, hasBOM bool) string {
-	if hasBOM || !encoding.IsUTF8(encodingName) {
+	if hasBOM || !encoding.IsUTF8(encodingName) || !fileHasNonASCII(path) {
 		return ""
 	}
+	return h.plainUTF8HintOnce(path)
+}
+
+// plainUTF8HintOnce returns the hint the first time it is asked for a path, "" after that.
+func (h *Handler) plainUTF8HintOnce(path string) string {
 	if h.plainUTF8Count.Load() >= plainUTF8HintCap {
 		return ""
 	}

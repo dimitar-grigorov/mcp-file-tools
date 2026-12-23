@@ -414,28 +414,28 @@ func TestHandleGrep_CRLFHasNoTrailingCR(t *testing.T) {
 	}
 }
 
-func TestHandleGrep_SplitsLoneCR(t *testing.T) {
+// The line grep reports is the offset read_text_file takes.
+func TestHandleGrep_LineNumbersMatchRead(t *testing.T) {
 	tempDir := t.TempDir()
 	h := NewHandler([]string{tempDir})
 
 	testFile := filepath.Join(tempDir, "test.txt")
-	os.WriteFile(testFile, []byte("line one\rline two with pattern\rline three"), 0644)
+	os.WriteFile(testFile, []byte("one\rstill one\r\ntwo\nthe pattern\r"), 0644)
 
-	_, output, err := h.HandleGrep(context.Background(), nil, GrepInput{
-		Pattern: "pattern",
-		Paths:   []string{testFile},
-	})
+	_, output, err := h.HandleGrep(context.Background(), nil, GrepInput{Pattern: "pattern", Paths: []string{testFile}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(output.Matches) != 1 {
 		t.Fatalf("expected 1 match, got %d", len(output.Matches))
 	}
-	if output.Matches[0].Line != 2 {
-		t.Errorf("Line = %d, want 2", output.Matches[0].Line)
+	limit := 1
+	_, read, err := h.HandleReadTextFile(context.Background(), nil, ReadTextFileInput{Path: testFile, Offset: &output.Matches[0].Line, Limit: &limit})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if output.Matches[0].Text != "line two with pattern" {
-		t.Errorf("Text = %q, want %q", output.Matches[0].Text, "line two with pattern")
+	if read.Content != "the pattern\r" {
+		t.Errorf("read at grep's line %d = %q", output.Matches[0].Line, read.Content)
 	}
 }
 

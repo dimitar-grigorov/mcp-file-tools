@@ -17,7 +17,7 @@ import (
 func TestPlainUTF8Hint_OnlyOncePerFile(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "plain.txt")
-	os.WriteFile(p, []byte("hello world\n"), 0644)
+	os.WriteFile(p, []byte("Здравей, свят\n"), 0644)
 	h := NewHandler([]string{dir})
 	ctx := context.Background()
 
@@ -38,11 +38,11 @@ func TestPlainUTF8Hint_StopsAtCap(t *testing.T) {
 	h := NewHandler([]string{t.TempDir()})
 
 	for i := range plainUTF8HintCap {
-		if h.plainUTF8HintFor(fmt.Sprintf("/f%d.txt", i), "utf-8", false) == "" {
+		if h.plainUTF8HintOnce(fmt.Sprintf("/f%d.txt", i)) == "" {
 			t.Fatalf("path %d got no hint, still under the cap", i)
 		}
 	}
-	if got := h.plainUTF8HintFor("/one-too-many.txt", "utf-8", false); got != "" {
+	if got := h.plainUTF8HintOnce("/one-too-many.txt"); got != "" {
 		t.Errorf("hint past the cap: %q", got)
 	}
 	if n := h.plainUTF8Count.Load(); n != plainUTF8HintCap {
@@ -72,7 +72,7 @@ func TestPlainUTF8Hint_SilentForNonUTF8(t *testing.T) {
 func TestPlainUTF8Hint_SilentWithBOM(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "bom.txt")
-	os.WriteFile(p, append([]byte("\xef\xbb\xbf"), []byte("hello\n")...), 0644)
+	os.WriteFile(p, []byte("\xef\xbb\xbfЗдравей\n"), 0644)
 	h := NewHandler([]string{dir})
 
 	_, out, _ := h.HandleReadTextFile(context.Background(), nil, ReadTextFileInput{Path: p})
@@ -115,8 +115,25 @@ func TestPlainUTF8Hint_OnWrite(t *testing.T) {
 	p := filepath.Join(dir, "new.txt")
 	h := NewHandler([]string{dir})
 
-	_, out, _ := h.HandleWriteFile(context.Background(), nil, WriteFileInput{Path: p, Content: "hello\n"})
+	_, out, _ := h.HandleWriteFile(context.Background(), nil, WriteFileInput{Path: p, Content: "Здравей\n"})
 	if !strings.Contains(out.Message, "built-in file tools") {
 		t.Errorf("expected the hint in the write message, got %q", out.Message)
+	}
+}
+
+// ASCII fits every encoding: in a cp1251 project the built-in tools would add utf-8 Cyrillic to such a file.
+func TestPlainUTF8Hint_SilentForASCII(t *testing.T) {
+	dir := t.TempDir()
+	h := NewHandler([]string{dir})
+	ctx := context.Background()
+	p := filepath.Join(dir, "unit1.pas")
+
+	_, written, _ := h.HandleWriteFile(ctx, nil, WriteFileInput{Path: p, Content: "begin end.\n"})
+	if strings.Contains(written.Message, "built-in file tools") {
+		t.Errorf("write of an ASCII file: %q", written.Message)
+	}
+	_, read, _ := h.HandleReadTextFile(ctx, nil, ReadTextFileInput{Path: p})
+	if read.Hint != "" {
+		t.Errorf("read of an ASCII file: %q", read.Hint)
 	}
 }

@@ -65,6 +65,7 @@ type textRead struct {
 	lineEndings LineEndingInfo
 	bom         bomInfo
 	validUTF8   bool // of the raw bytes; only set for a utf-8 read
+	nonASCII    bool // the same
 	size        int64
 	firstPart   bool // the text was too large to return, so content is its first part and endLine says where it stops
 	cutInLine   bool // firstPart, and even the first line was too long to keep whole
@@ -197,7 +198,7 @@ func readTextStream(path string, enc encodingResult, rng readRange) (textRead, e
 	out.lineEndings.Style = determineStyle(out.lineEndings.CRLFCount, out.lineEndings.LFCount)
 	out.hash = hex.EncodeToString(hasher.Sum(nil)[:contentHashBytes])
 	_, out.bom = splitBOM(head.buf)
-	out.validUTF8 = validator.Valid()
+	out.validUTF8, out.nonASCII = validator.Valid(), validator.NonASCII()
 	if !out.firstPart {
 		out.content = kept.String()
 	}
@@ -242,4 +243,16 @@ func fileIsValidUTF8(path string) bool {
 		return true
 	}
 	return validator.Valid()
+}
+
+// fileHasNonASCII reports a byte outside ASCII; an unreadable file has none.
+func fileHasNonASCII(path string) bool {
+	f, _, err := openRegular(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	validator := &textstream.UTF8Validator{}
+	_, _ = io.Copy(validator, f)
+	return validator.NonASCII()
 }

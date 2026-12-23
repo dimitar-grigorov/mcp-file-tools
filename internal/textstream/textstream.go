@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"slices"
 	"unicode"
 	"unicode/utf8"
 
@@ -105,12 +106,16 @@ func PartialTail(p []byte) int {
 
 // UTF8Validator is a streaming utf8.Valid: write the bytes, then ask.
 type UTF8Validator struct {
-	carry   []byte // an incomplete sequence left by the previous chunk
-	invalid bool
+	carry    []byte // an incomplete sequence left by the previous chunk
+	invalid  bool
+	nonASCII bool
 }
 
 func (v *UTF8Validator) Write(p []byte) (int, error) {
 	n := len(p)
+	if !v.nonASCII {
+		v.nonASCII = slices.ContainsFunc(p, func(b byte) bool { return b >= utf8.RuneSelf })
+	}
 	if v.invalid {
 		return n, nil
 	}
@@ -142,7 +147,12 @@ func (v *UTF8Validator) Valid() bool {
 	return !v.invalid && len(v.carry) == 0
 }
 
-// Lines splits decoded text on LF, CRLF and a lone CR, handing out lines without their terminator.
+// NonASCII reports whether anything written so far was outside ASCII.
+func (v *UTF8Validator) NonASCII() bool {
+	return v.nonASCII
+}
+
+// Lines splits decoded text on LF and CRLF, handing out lines without their terminator. A lone CR is text, as in read_text_file, so line numbers agree.
 type Lines struct {
 	r    *bufio.Reader
 	max  int
@@ -167,19 +177,23 @@ func (s *Lines) Next() (line []byte, cut bool, err error) {
 			return nil, false, err
 		}
 		buf, _ := s.r.Peek(s.r.Buffered())
-		// One byte past the room, so a terminator right after a line of exactly max bytes ends it.
+		// Two bytes past the room, so a terminator right after a line of exactly max bytes ends it.
 		room := s.max - len(s.line)
-		if len(buf) > room+1 {
-			buf = buf[:room+1]
+		if len(buf) > room+2 {
+			buf = buf[:room+2]
 		}
-		i := bytes.IndexAny(buf, "\r\n")
-		if i < 0 {
+		i := bytes.IndexByte(buf, '\n')
+		end := i
+		if i > 0 && buf[i-1] == '\r' {
+			end--
+		}
+		if i < 0 || end > room {
 			buf = buf[:min(len(buf), room)]
 			s.line = append(s.line, buf...)
 			_, _ = s.r.Discard(len(buf))
 			if len(s.line) >= s.max {
 				// A full line is cut only when more of it follows: not at the end of the file or of the line.
-				if next, err := s.r.Peek(1); err == io.EOF || (err == nil && (next[0] == '\r' || next[0] == '\n')) {
+				if next, err := s.r.Peek(2); (err == io.EOF && len(next) == 0) || bytes.HasPrefix(next, []byte("\n")) || string(next) == "\r\n" {
 					continue
 				}
 				tail := PartialTail(s.line)
@@ -188,12 +202,10 @@ func (s *Lines) Next() (line []byte, cut bool, err error) {
 			}
 			continue
 		}
-		s.line = append(s.line, buf[:i]...)
+		s.line = append(s.line, buf[:end]...)
 		_, _ = s.r.Discard(i + 1)
-		if buf[i] == '\r' {
-			if b, err := s.r.Peek(1); err == nil && b[0] == '\n' {
-				_, _ = s.r.Discard(1)
-			}
+		if i == 0 {
+			s.line = bytes.TrimSuffix(s.line, []byte("\r")) // the CR came with the previous buffer
 		}
 		return s.line, false, nil
 	}
