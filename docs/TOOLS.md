@@ -865,8 +865,8 @@ Returns every [supported encoding](#supported-encodings) with its name, aliases,
 ### list_allowed_directories
 
 Returns directories the server is allowed to access, normally the directory it was started
-in. If empty, add paths as args in config or set `MCP_FILE_TOOLS_ALLOWED_DIRS`. A call for a
-path outside them fails with an error that names them.
+in. If there are none, `message` says why and how to add them. A call for a path outside them
+fails with an error that names them.
 
 ### check_for_updates
 

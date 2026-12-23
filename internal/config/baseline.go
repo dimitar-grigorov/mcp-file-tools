@@ -83,13 +83,13 @@ func workingDirBaseline() (string, error) {
 	}
 
 	if filepath.Dir(dir) == dir {
-		return "", fmt.Errorf("refusing working directory %s: a filesystem root is too broad to grant by default", dir)
+		return "", fmt.Errorf("refusing working directory %s: a filesystem root is too broad to grant by default, start in a project folder", dir)
 	}
 
 	if home, err := os.UserHomeDir(); err == nil {
 		// Succeeds exactly when dir contains home, covering dir == home and C:\Users above it.
 		if _, err := security.ValidatePath(home, []string{dir}); err == nil {
-			return "", fmt.Errorf("refusing working directory %s: it is the home directory or an ancestor of it", dir)
+			return "", fmt.Errorf("refusing working directory %s: it is the home directory or an ancestor of it, start in a project folder", dir)
 		}
 	}
 

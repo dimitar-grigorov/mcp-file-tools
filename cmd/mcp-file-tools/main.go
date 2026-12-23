@@ -73,7 +73,8 @@ func main() {
 	logBaseline(baseline)
 
 	// nil logger drops logging middleware, recovery stays; nil config reads env.
-	server := filetoolsserver.NewServer(baseline.Dirs, nil, nil, handler.WithExplicitDirs(baseline.Explicit))
+	server := filetoolsserver.NewServer(baseline.Dirs, nil, nil,
+		handler.WithExplicitDirs(baseline.Explicit), handler.WithNoDirsReason(baseline.Reason))
 
 	ctx := context.Background()
 	if err := server.Run(ctx, &mcp.StdioTransport{}); err != nil {

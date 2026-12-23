@@ -30,7 +30,8 @@ type Handler struct {
 	mu          sync.RWMutex
 	fileLocks   pathLocks // held by every tool that rewrites a file
 
-	explicitDirs bool // baseline was user-configured, not derived from the working directory
+	explicitDirs bool   // baseline was user-configured, not derived from the working directory
+	noDirsReason string // why the baseline is empty
 
 	wholeReadLimit int64 // file size above which a whole read returns its first part; a field so tests can lower it
 
@@ -103,6 +104,13 @@ func WithExplicitDirs(explicit bool) Option {
 	}
 }
 
+// WithNoDirsReason keeps why the baseline is empty, for list_allowed_directories.
+func WithNoDirsReason(reason string) Option {
+	return func(h *Handler) {
+		h.noDirsReason = reason
+	}
+}
+
 // NewHandler creates a Handler for allowedDirs; without WithConfig the config comes from the environment.
 func NewHandler(allowedDirs []string, opts ...Option) *Handler {
 	baseDirs := normalizeAllowedDirs(allowedDirs)
@@ -110,6 +118,7 @@ func NewHandler(allowedDirs []string, opts ...Option) *Handler {
 	h := &Handler{
 		config:         config.Load(),
 		wholeReadLimit: wholeReadLimit,
+		noDirsReason:   "none were configured",
 		baseDirs:       baseDirs,
 		allowedDirs:    append([]string(nil), baseDirs...),
 	}
