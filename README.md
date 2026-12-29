@@ -24,8 +24,11 @@ MCP server that lets Claude Code, Codex and other AI agents search, read and edi
 isn't UTF-8. It detects the encoding from the file's bytes, hands the model UTF-8, and writes
 back in the original encoding with the BOM and line endings intact.
 
-[45 encodings](#supported-encodings): Cyrillic, Western European, DOS code pages, CJK,
-UTF-16/32. Built for Delphi/Pascal, VB6, legacy PHP/HTML and INI files.
+[45 encodings](#supported-encodings), among them `Windows-1251`, `Windows-1252`, `Windows-1250`,
+`ISO-8859-1`, `ISO-8859-2`, `KOI8-R`, `CP866`, `CP437`, `GBK`, `GB18030`, `Big5`, `Shift_JIS`,
+`EUC-JP`, `EUC-KR`, `UTF-16` and `UTF-32`.
+
+Built for Delphi/Pascal, VB6, legacy PHP/HTML and INI files.
 
 ## Installation
 
