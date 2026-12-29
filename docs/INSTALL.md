@@ -1,10 +1,12 @@
 # Installation details
 
-The short version for Claude Code, Codex and Go is in the [README](../README.md#installation).
+The two commands for Claude Code and Codex are in the [README](../README.md#installation).
 Folders, settings and permissions are in [extra.md](extra.md).
 
 - [Plugin notes](#plugin-notes)
+- [Claude Code in VS Code](#claude-code-in-vs-code)
 - [Download the binary](#download-the-binary)
+- [With Go](#with-go)
 - [Claude Code without the plugin](#claude-code-without-the-plugin)
 - [Codex without the plugin](#codex-without-the-plugin)
 - [Gemini and Antigravity CLI](#gemini-and-antigravity-cli)
@@ -25,8 +27,13 @@ Claude Code before 2.1.292 needs two commands:
 `claude plugin marketplace add dimitar-grigorov/mcp-file-tools`, then
 `claude plugin install mcp-file-tools@mcp-file-tools`.
 
-In a VS Code extension before 2.1.353, type `/plugins`, add `dimitar-grigorov/mcp-file-tools`
-on the **Marketplaces** tab, then click **Install** on the **Plugins** tab.
+## Claude Code in VS Code
+
+Type `/plugin install mcp-file-tools --marketplace dimitar-grigorov/mcp-file-tools` and choose
+**Install for you**. One install serves the terminal, the extension and the desktop app.
+
+In an extension before 2.1.353, type `/plugins`, add `dimitar-grigorov/mcp-file-tools` on the
+**Marketplaces** tab, then click **Install** on the **Plugins** tab.
 
 ## Download the binary
 
@@ -57,6 +64,21 @@ chmod +x ~/.local/bin/mcp-file-tools
 ```
 
 Each release has a `checksums.txt` with the SHA-256 of every asset.
+
+## With Go
+
+Needs Go 1.27+. The same command updates it.
+
+```bash
+go install github.com/dimitar-grigorov/mcp-file-tools/v4/cmd/mcp-file-tools@latest
+```
+
+Register the binary, with the folders it may reach (on Windows the file ends in `.exe`):
+
+```bash
+claude mcp add --scope user file-tools -- "$(go env GOPATH)/bin/mcp-file-tools" ~/Projects
+codex mcp add file-tools -- "$(go env GOPATH)/bin/mcp-file-tools" ~/Projects
+```
 
 ## Claude Code without the plugin
 

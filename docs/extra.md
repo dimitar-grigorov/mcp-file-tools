@@ -15,7 +15,20 @@ one too. In Codex, `--cd` changes the folder, but `--add-dir` does not reach the
 
 ## Environment variables
 
-The [variables](../README.md#configuration) go in the `env` block of the server's entry:
+All optional:
+
+| Variable | What it does | Default |
+|----------|--------------|---------|
+| `MCP_DEFAULT_ENCODING` | Encoding of **new** files written without one. Existing files keep theirs. | `utf-8` |
+| `MCP_DEFAULT_LINE_ENDINGS` | Line endings of **new** files: `crlf` or `lf`. Existing files keep theirs. | unset |
+| `MCP_DETECTION_CANDIDATES` | The encodings detection may answer, in priority order, such as `utf-8,windows-1252`. | unset (any) |
+| `MCP_FILE_TOOLS_ALLOWED_DIRS` | Folders the server may reach, separated by `;` on Windows and `:` elsewhere. Folder arguments override it. | unset |
+| `MCP_FILE_TOOLS_NO_CWD_FALLBACK` | Set to stop the server from taking the folder it was started in. | unset |
+| `MCP_NO_UPDATE_CHECK` | `1` turns off the [update check](INSTALL.md#update). | unset |
+| `MCP_FILE_TOOLS_GUARD` | `off` stops the Claude Code plugin from blocking the built-in Read, Edit and Write on files that are not UTF-8. | on |
+| `MCP_LOG_LEVEL` | How much the server writes to stderr: `debug`, `info`, `warn` or `error`. | `info` |
+
+For a server you registered yourself they go in the `env` block of its entry:
 
 ```json
 "env": { "MCP_DEFAULT_ENCODING": "cp1251" }

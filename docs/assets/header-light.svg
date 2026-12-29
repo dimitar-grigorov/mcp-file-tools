@@ -10,83 +10,77 @@
     @keyframes leave { 0%, 85%, 100% { opacity: 1 } 5%, 80% { opacity: 0 } }
     @keyframes enter { 0%, 85%, 100% { opacity: 0 } 5%, 80% { opacity: 1 } }
   </style>
-  <defs>
-    <linearGradient id="row" gradientUnits="userSpaceOnUse" x1="116" y1="0" x2="524" y2="0">
-      <stop offset="0" stop-color="#5b47d6"/>
-      <stop offset="1" stop-color="#0b7a6f"/>
-    </linearGradient>
-  </defs>
   <text x="320" y="56" font-size="50" font-weight="700" letter-spacing="-0.5" fill="#1f2328" text-anchor="middle">MCP File Tools</text>
   <g class="bad" style="animation-delay:1.10s">
-    <rect x="116.75" y="86.75" width="42.5" height="46.5" rx="8" fill="#f6f8fa" stroke="#c2412d" stroke-width="1.5"/>
-    <text x="138" y="119.12" font-size="26" font-weight="600" fill="#c2412d" text-anchor="middle">Ä</text>
+    <rect x="116.75" y="86.75" width="42.5" height="46.5" rx="6" fill="#282828" stroke="#fb4934" stroke-width="1.5"/>
+    <text x="138" y="119.12" font-size="26" font-weight="600" fill="#fb4934" text-anchor="middle">Ä</text>
   </g>
   <g class="good" style="animation-delay:1.10s">
-    <rect x="116" y="86" width="44" height="48" rx="8" fill="url(#row)"/>
-    <text x="138" y="119.12" font-size="26" font-weight="700" fill="#ffffff" text-anchor="middle">Д</text>
+    <rect x="116" y="86" width="44" height="48" rx="6" fill="#fabd2f"/>
+    <text x="138" y="119.12" font-size="26" font-weight="700" fill="#282828" text-anchor="middle">Д</text>
   </g>
   <text x="138" y="153" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="12" fill="#59636e" text-anchor="middle">C4</text>
   <g class="bad" style="animation-delay:1.23s">
-    <rect x="168.75" y="86.75" width="42.5" height="46.5" rx="8" fill="#f6f8fa" stroke="#c2412d" stroke-width="1.5"/>
-    <text x="190" y="119.12" font-size="26" font-weight="600" fill="#c2412d" text-anchor="middle">î</text>
+    <rect x="168.75" y="86.75" width="42.5" height="46.5" rx="6" fill="#282828" stroke="#fb4934" stroke-width="1.5"/>
+    <text x="190" y="119.12" font-size="26" font-weight="600" fill="#fb4934" text-anchor="middle">î</text>
   </g>
   <g class="good" style="animation-delay:1.23s">
-    <rect x="168" y="86" width="44" height="48" rx="8" fill="url(#row)"/>
-    <text x="190" y="119.12" font-size="26" font-weight="700" fill="#ffffff" text-anchor="middle">о</text>
+    <rect x="168" y="86" width="44" height="48" rx="6" fill="#fabd2f"/>
+    <text x="190" y="119.12" font-size="26" font-weight="700" fill="#282828" text-anchor="middle">о</text>
   </g>
   <text x="190" y="153" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="12" fill="#59636e" text-anchor="middle">EE</text>
   <g class="bad" style="animation-delay:1.36s">
-    <rect x="220.75" y="86.75" width="42.5" height="46.5" rx="8" fill="#f6f8fa" stroke="#c2412d" stroke-width="1.5"/>
-    <text x="242" y="119.12" font-size="26" font-weight="600" fill="#c2412d" text-anchor="middle">ê</text>
+    <rect x="220.75" y="86.75" width="42.5" height="46.5" rx="6" fill="#282828" stroke="#fb4934" stroke-width="1.5"/>
+    <text x="242" y="119.12" font-size="26" font-weight="600" fill="#fb4934" text-anchor="middle">ê</text>
   </g>
   <g class="good" style="animation-delay:1.36s">
-    <rect x="220" y="86" width="44" height="48" rx="8" fill="url(#row)"/>
-    <text x="242" y="119.12" font-size="26" font-weight="700" fill="#ffffff" text-anchor="middle">к</text>
+    <rect x="220" y="86" width="44" height="48" rx="6" fill="#fabd2f"/>
+    <text x="242" y="119.12" font-size="26" font-weight="700" fill="#282828" text-anchor="middle">к</text>
   </g>
   <text x="242" y="153" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="12" fill="#59636e" text-anchor="middle">EA</text>
   <g class="bad" style="animation-delay:1.49s">
-    <rect x="272.75" y="86.75" width="42.5" height="46.5" rx="8" fill="#f6f8fa" stroke="#c2412d" stroke-width="1.5"/>
-    <text x="294" y="119.12" font-size="26" font-weight="600" fill="#c2412d" text-anchor="middle">ó</text>
+    <rect x="272.75" y="86.75" width="42.5" height="46.5" rx="6" fill="#282828" stroke="#fb4934" stroke-width="1.5"/>
+    <text x="294" y="119.12" font-size="26" font-weight="600" fill="#fb4934" text-anchor="middle">ó</text>
   </g>
   <g class="good" style="animation-delay:1.49s">
-    <rect x="272" y="86" width="44" height="48" rx="8" fill="url(#row)"/>
-    <text x="294" y="119.12" font-size="26" font-weight="700" fill="#ffffff" text-anchor="middle">у</text>
+    <rect x="272" y="86" width="44" height="48" rx="6" fill="#fabd2f"/>
+    <text x="294" y="119.12" font-size="26" font-weight="700" fill="#282828" text-anchor="middle">у</text>
   </g>
   <text x="294" y="153" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="12" fill="#59636e" text-anchor="middle">F3</text>
   <g class="bad" style="animation-delay:1.62s">
-    <rect x="324.75" y="86.75" width="42.5" height="46.5" rx="8" fill="#f6f8fa" stroke="#c2412d" stroke-width="1.5"/>
-    <text x="346" y="119.12" font-size="26" font-weight="600" fill="#c2412d" text-anchor="middle">ì</text>
+    <rect x="324.75" y="86.75" width="42.5" height="46.5" rx="6" fill="#282828" stroke="#fb4934" stroke-width="1.5"/>
+    <text x="346" y="119.12" font-size="26" font-weight="600" fill="#fb4934" text-anchor="middle">ì</text>
   </g>
   <g class="good" style="animation-delay:1.62s">
-    <rect x="324" y="86" width="44" height="48" rx="8" fill="url(#row)"/>
-    <text x="346" y="119.12" font-size="26" font-weight="700" fill="#ffffff" text-anchor="middle">м</text>
+    <rect x="324" y="86" width="44" height="48" rx="6" fill="#fabd2f"/>
+    <text x="346" y="119.12" font-size="26" font-weight="700" fill="#282828" text-anchor="middle">м</text>
   </g>
   <text x="346" y="153" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="12" fill="#59636e" text-anchor="middle">EC</text>
   <g class="bad" style="animation-delay:1.75s">
-    <rect x="376.75" y="86.75" width="42.5" height="46.5" rx="8" fill="#f6f8fa" stroke="#c2412d" stroke-width="1.5"/>
-    <text x="398" y="119.12" font-size="26" font-weight="600" fill="#c2412d" text-anchor="middle">å</text>
+    <rect x="376.75" y="86.75" width="42.5" height="46.5" rx="6" fill="#282828" stroke="#fb4934" stroke-width="1.5"/>
+    <text x="398" y="119.12" font-size="26" font-weight="600" fill="#fb4934" text-anchor="middle">å</text>
   </g>
   <g class="good" style="animation-delay:1.75s">
-    <rect x="376" y="86" width="44" height="48" rx="8" fill="url(#row)"/>
-    <text x="398" y="119.12" font-size="26" font-weight="700" fill="#ffffff" text-anchor="middle">е</text>
+    <rect x="376" y="86" width="44" height="48" rx="6" fill="#fabd2f"/>
+    <text x="398" y="119.12" font-size="26" font-weight="700" fill="#282828" text-anchor="middle">е</text>
   </g>
   <text x="398" y="153" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="12" fill="#59636e" text-anchor="middle">E5</text>
   <g class="bad" style="animation-delay:1.88s">
-    <rect x="428.75" y="86.75" width="42.5" height="46.5" rx="8" fill="#f6f8fa" stroke="#c2412d" stroke-width="1.5"/>
-    <text x="450" y="119.12" font-size="26" font-weight="600" fill="#c2412d" text-anchor="middle">í</text>
+    <rect x="428.75" y="86.75" width="42.5" height="46.5" rx="6" fill="#282828" stroke="#fb4934" stroke-width="1.5"/>
+    <text x="450" y="119.12" font-size="26" font-weight="600" fill="#fb4934" text-anchor="middle">í</text>
   </g>
   <g class="good" style="animation-delay:1.88s">
-    <rect x="428" y="86" width="44" height="48" rx="8" fill="url(#row)"/>
-    <text x="450" y="119.12" font-size="26" font-weight="700" fill="#ffffff" text-anchor="middle">н</text>
+    <rect x="428" y="86" width="44" height="48" rx="6" fill="#fabd2f"/>
+    <text x="450" y="119.12" font-size="26" font-weight="700" fill="#282828" text-anchor="middle">н</text>
   </g>
   <text x="450" y="153" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="12" fill="#59636e" text-anchor="middle">ED</text>
   <g class="bad" style="animation-delay:2.01s">
-    <rect x="480.75" y="86.75" width="42.5" height="46.5" rx="8" fill="#f6f8fa" stroke="#c2412d" stroke-width="1.5"/>
-    <text x="502" y="119.12" font-size="26" font-weight="600" fill="#c2412d" text-anchor="middle">ò</text>
+    <rect x="480.75" y="86.75" width="42.5" height="46.5" rx="6" fill="#282828" stroke="#fb4934" stroke-width="1.5"/>
+    <text x="502" y="119.12" font-size="26" font-weight="600" fill="#fb4934" text-anchor="middle">ò</text>
   </g>
   <g class="good" style="animation-delay:2.01s">
-    <rect x="480" y="86" width="44" height="48" rx="8" fill="url(#row)"/>
-    <text x="502" y="119.12" font-size="26" font-weight="700" fill="#ffffff" text-anchor="middle">т</text>
+    <rect x="480" y="86" width="44" height="48" rx="6" fill="#fabd2f"/>
+    <text x="502" y="119.12" font-size="26" font-weight="700" fill="#282828" text-anchor="middle">т</text>
   </g>
   <text x="502" y="153" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="12" fill="#59636e" text-anchor="middle">F2</text>
 </svg>

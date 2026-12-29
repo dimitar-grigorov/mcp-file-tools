@@ -31,7 +31,7 @@ plugin.json/marketplace.json.
 
 A **major** bump also moves the module path (`/v4` → `/v5`), or the proxy ignores every new
 tag. `go run github.com/icholy/gomajor@latest path -next` rewrites go.mod and the imports;
-the `go install` lines in the two READMEs are by hand.
+the `go install` line in INSTALL.md is by hand.
 
 "Auto-registered" only means the registry entry updates on release; clients still install
 via .mcp.json, the plugin, or a .mcpb bundle.

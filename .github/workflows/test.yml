@@ -4,10 +4,12 @@ on:
   push:
     branches: [main]
     paths-ignore:
+      - 'docs/assets/**'
       - 'LICENSE'
       - '.gitignore'
   pull_request:
     paths-ignore:
+      - 'docs/assets/**'
       - 'LICENSE'
       - '.gitignore'
 

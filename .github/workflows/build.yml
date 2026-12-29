@@ -7,11 +7,13 @@ on:
     branches: [main]
     paths-ignore:
       - '**.md'
+      - 'docs/assets/**'
       - 'LICENSE'
       - '.gitignore'
   pull_request:
     paths-ignore:
       - '**.md'
+      - 'docs/assets/**'
       - 'LICENSE'
       - '.gitignore'
 

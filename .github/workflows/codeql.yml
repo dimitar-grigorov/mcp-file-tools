@@ -5,12 +5,14 @@ on:
     branches: [main]
     paths-ignore:
       - '**.md'
+      - 'docs/assets/**'
       - 'LICENSE'
       - '.gitignore'
   pull_request:
     branches: [main]
     paths-ignore:
       - '**.md'
+      - 'docs/assets/**'
       - 'LICENSE'
       - '.gitignore'
   schedule:

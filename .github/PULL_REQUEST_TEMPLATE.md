@@ -9,4 +9,4 @@ Nothing below is mandatory — delete what doesn't apply.
 
 ---
 
-No CLA, no checklist to satisfy. `make test` and `make lint` passing is enough, and tests for new behaviour are welcome but not required — say so if you skipped them.
+No CLA, no checklist to satisfy. `make test` and `make lint` passing is enough, and new behaviour should come with a test; if you skipped it, say so.
