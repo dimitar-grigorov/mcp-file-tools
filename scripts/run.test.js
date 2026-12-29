@@ -152,7 +152,9 @@ test('an empty or zeroed cached binary is fetched again', (t) => {
 // Real programs, since each system reports a truncated one in its own way. Node plays the server.
 test('a truncated cached binary is fetched again and started', (t) => {
   const node = fs.readFileSync(process.execPath);
-  const res = start(t, { TEST_SPAWN: 'real,real', TEST_ASSET: process.execPath }, {
+  // Homebrew's node keeps its code in ../lib/libnode, which a copied node does not find by itself.
+  const lib = path.join(path.dirname(fs.realpathSync(process.execPath)), '..', 'lib');
+  const res = start(t, { TEST_SPAWN: 'real,real', TEST_ASSET: process.execPath, DYLD_FALLBACK_LIBRARY_PATH: lib }, {
     cached: { [binary(version)]: node.subarray(0, node.length >> 1) },
     args: ['-e', 'console.log("server runs")'],
   });

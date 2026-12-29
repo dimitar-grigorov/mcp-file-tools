@@ -20,32 +20,16 @@
 
 </div>
 
-The model sees `Настройки`, not `????` or `Íàñòðîéêè`.
+MCP server that lets Claude Code, Codex and other AI agents search, read and edit text that
+isn't UTF-8. It detects the encoding from the file's bytes, hands the model UTF-8, and writes
+back in the original encoding with the BOM and line endings intact.
 
-MCP server for file operations on text that isn't UTF-8. It detects the encoding from the
-file's bytes, hands the model UTF-8, and writes back in the original encoding with the BOM
-and line endings intact.
-
-<p align="center">
-  <img src="docs/assets/demo.svg" width="860" alt="Claude Code gets the same rename prompt twice: without mcp-file-tools it changes 1 of 4 files, with it 4 of 4, still in Windows-1251.">
-</p>
-
-- **45 encodings, read and write:** Cyrillic (CP1251, KOI8-R/U, CP866/855), Windows-125x, ISO-8859-x, DOS code pages, MacRoman, UTF-16/UTF-32, CJK (GBK, Big5, Shift_JIS, EUC-JP/KR) ([full list](#supported-encodings))
-- **Edit and search decode too:** `edit_file`, `grep_text_files` and `search_files`, not only read and write
-- **Detection you can inspect:** `detect_encoding` reports the charset, a confidence score and any BOM
-- **Sandboxed:** every path, symlink and junction targets included, is checked against the folders you allowed
-
-**Built for:** Delphi/Pascal units with Cyrillic UI text, VB6 forms, legacy PHP/HTML with
-localized content, and INI or data files whose encoding you can't tell from the filename.
-
-```
-User:  Read config.ini and change the title to "Настройки"
-Agent: [read_text_file → cp1251 detected] → [edit_file → written back as cp1251]
-```
+[45 encodings](#supported-encodings): Cyrillic, Western European, DOS code pages, CJK,
+UTF-16/32. Built for Delphi/Pascal, VB6, legacy PHP/HTML and INI files.
 
 ## Installation
 
-The plugins need [Node.js](https://nodejs.org) 18+ on your PATH.
+Needs [Node.js](https://nodejs.org) 18+ on your PATH.
 
 <a id="claude-code-plugin-recommended"></a>
 
@@ -53,18 +37,6 @@ The plugins need [Node.js](https://nodejs.org) 18+ on your PATH.
 
 ```bash
 claude plugin install mcp-file-tools --marketplace dimitar-grigorov/mcp-file-tools
-```
-
-In the VS Code extension, type
-`/plugin install mcp-file-tools --marketplace dimitar-grigorov/mcp-file-tools` and choose
-**Install for you**. One install serves the terminal, the extension and the desktop app.
-
-Start a new session. The server reaches the folder you have open.
-
-<a id="updating-the-plugin"></a>Update:
-
-```bash
-claude plugin update mcp-file-tools@mcp-file-tools
 ```
 
 <a id="codex"></a>
@@ -76,11 +48,30 @@ codex plugin marketplace add dimitar-grigorov/mcp-file-tools
 codex plugin add mcp-file-tools@mcp-file-tools
 ```
 
-Start a new session. The server reaches the folder you start Codex in.
+Then start a new session. The server reaches the folder you have open, or the one you start
+Codex in.
 
-> [!NOTE]
-> OpenAI does not support plugins in the Codex IDE extension:
-> [register the binary](docs/INSTALL.md#codex-without-the-plugin) there.
+<p align="center">
+  <img src="docs/assets/demo.svg" width="860" alt="Claude Code gets the same rename prompt twice: without mcp-file-tools it changes 1 of 4 files, with it 4 of 4, still in Windows-1251.">
+</p>
+
+## More on installing
+
+### IDE extensions
+
+- **Claude Code in VS Code:** type
+  `/plugin install mcp-file-tools --marketplace dimitar-grigorov/mcp-file-tools` and choose
+  **Install for you**. One install serves the terminal, the extension and the desktop app.
+- **Codex:** OpenAI does not support plugins in the IDE extension:
+  [register the binary](docs/INSTALL.md#codex-without-the-plugin) there.
+
+<a id="updating-the-plugin"></a><a id="update"></a>
+
+### Updating
+
+```bash
+claude plugin update mcp-file-tools@mcp-file-tools
+```
 
 Codex updates the plugin by itself when it starts. To update at once:
 
@@ -103,7 +94,7 @@ claude mcp add --scope user file-tools -- "$(go env GOPATH)/bin/mcp-file-tools" 
 codex mcp add file-tools -- "$(go env GOPATH)/bin/mcp-file-tools" ~/Projects
 ```
 
-<a id="update"></a><a id="coming-from-a-manual-install"></a>
+<a id="coming-from-a-manual-install"></a>
 
 ### Other clients
 

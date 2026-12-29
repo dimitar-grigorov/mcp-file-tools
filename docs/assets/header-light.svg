@@ -4,11 +4,11 @@
   <style>
     .bad { opacity: 0 }
     @media (prefers-reduced-motion: no-preference) {
-      .bad { animation: leave .4s ease both }
-      .good { animation: enter .4s ease both }
+      .bad { animation: leave 8s ease infinite both }
+      .good { animation: enter 8s ease infinite both }
     }
-    @keyframes leave { from { opacity: 1 } to { opacity: 0 } }
-    @keyframes enter { from { opacity: 0 } to { opacity: 1 } }
+    @keyframes leave { 0%, 85%, 100% { opacity: 1 } 5%, 80% { opacity: 0 } }
+    @keyframes enter { 0%, 85%, 100% { opacity: 0 } 5%, 80% { opacity: 1 } }
   </style>
   <defs>
     <linearGradient id="row" gradientUnits="userSpaceOnUse" x1="90" y1="0" x2="550" y2="0">
