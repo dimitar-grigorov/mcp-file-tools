@@ -6,7 +6,7 @@ versions see the [GitHub releases](https://github.com/dimitar-grigorov/mcp-file-
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [4.8.0] - 2026-12-29
 
 - The plugin installs in Codex too, see the [README](README.md#codex).
 - **Security:** built with Go 1.27.5, which fixes four standard library vulnerabilities.
