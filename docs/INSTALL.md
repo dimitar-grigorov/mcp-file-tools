@@ -9,6 +9,7 @@ Folders, settings and permissions are in [extra.md](extra.md).
 - [With Go](#with-go)
 - [Claude Code without the plugin](#claude-code-without-the-plugin)
 - [Codex without the plugin](#codex-without-the-plugin)
+- [GitHub Copilot CLI](#github-copilot-cli)
 - [Gemini and Antigravity CLI](#gemini-and-antigravity-cli)
 - [Claude Desktop, Grok Build (Cursor), VS Code](#claude-desktop-grok-build-cursor-vs-code)
 - [Update](#update)
@@ -118,6 +119,22 @@ codex mcp add file-tools -- ~/.local/bin/mcp-file-tools
 ```
 
 The server reaches the folder you start Codex in, or the folders you add to the command.
+
+## GitHub Copilot CLI
+
+[Download the binary](#download-the-binary), then register it:
+
+```powershell
+# Windows (PowerShell)
+copilot mcp add file-tools -- "$env:LOCALAPPDATA\Programs\mcp-file-tools\mcp-file-tools.exe"
+
+# Linux / macOS
+copilot mcp add file-tools -- ~/.local/bin/mcp-file-tools
+```
+
+The server reaches the folder you start Copilot in, or the folders you add to the command. Do not
+install the plugin there: Copilot does not tell a plugin which project is open
+([copilot-cli#4234](https://github.com/github/copilot-cli/issues/4234)).
 
 <a id="gemini-cli"></a>
 

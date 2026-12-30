@@ -62,7 +62,8 @@ reaches the folder you have open, or the one you start the agent in.
 - **Editors and desktop:** [Claude Code in VS Code](docs/INSTALL.md#claude-code-in-vs-code),
   [Codex IDE extension](docs/INSTALL.md#codex-without-the-plugin),
   [Claude Desktop, Grok Build (Cursor), VS Code Copilot](docs/INSTALL.md#claude-desktop-grok-build-cursor-vs-code)
-- **Terminal:** [Gemini and Antigravity CLI](docs/INSTALL.md#gemini-and-antigravity-cli)
+- **Terminal:** [GitHub Copilot CLI](docs/INSTALL.md#github-copilot-cli),
+  [Gemini and Antigravity CLI](docs/INSTALL.md#gemini-and-antigravity-cli)
 - **Without Node.js:** [download the binary](docs/INSTALL.md#download-the-binary) or
   [use Go](docs/INSTALL.md#with-go)
 - **Update:** `claude plugin update mcp-file-tools@mcp-file-tools` in Claude Code; Codex does it by itself
