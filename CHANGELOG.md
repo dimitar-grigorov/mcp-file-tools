@@ -6,7 +6,7 @@ versions see the [GitHub releases](https://github.com/dimitar-grigorov/mcp-file-
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [4.8.1] - 2026-12-30
 
 - `edit_file` keeps the depth of nested lines when `oldText` differs from the file in whitespace. It used to pull them to the first line's indentation, turn an added tab into a space and leave blanks on empty lines. Lines the edit does not change now stay byte for byte.
 
