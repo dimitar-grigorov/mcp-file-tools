@@ -244,7 +244,8 @@ Make replacements or apply a unified diff to one text file. Returns a unified di
 - Exact text matching, then whitespace-flexible (per-line leading and trailing whitespace ignored, interior spacing must match); `oldText` must identify **one** place
 - Optional fuzzy matching. The score is `1 - line edit distance / longer block length`, after trimming each line. Candidates more than `oldText`'s line count away are rejected.
 - Patch hunks use the same exact then whitespace-flexible matching. Multi-file patches are rejected.
-- Preserves original indentation
+- After a whitespace-flexible match, lines `newText` shares with `oldText` stay as the file has them, and new
+  lines are moved to the file's indentation, tabs or spaces
 - CRLF line endings normalized to LF, so CRLF/LF differences never block a match
 - Writes back in the file's own style. A file with mixed endings is repaired to whichever
   style dominates, and the response carries `lineEndingsRepaired: N` for the endings that

@@ -124,6 +124,36 @@ func TestHandleEditFile_WhitespaceFlexible(t *testing.T) {
 	}
 }
 
+// A whitespace-flexible edit of a tab-indented block must keep tabs (not turn
+// the extra level into a space), keep blank lines blank (no trailing indent),
+// and re-indent lines past the end of oldText like the rest of the block.
+func TestApplyEdits_FlexibleKeepsTabsAndBlankLines(t *testing.T) {
+	content := "\t\tif x {\n\t\t\told()\n\t\t}\n"
+	got, _, err := applyEdits(content, []EditOperation{{
+		OldText: "\tif x {\n\t\told()\n\t}",
+		NewText: "\tif x {\n\n\t\tnew()\n\t}",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "\t\tif x {\n\n\t\t\tnew()\n\t\t}\n"
+	if got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// Deleting a line through the flexible path leaves an empty line, as the
+// exact path does, not a line holding the old indentation.
+func TestApplyEdits_FlexibleEmptyNewText(t *testing.T) {
+	got, _, err := applyEdits("a\n    foo\nb\n", []EditOperation{{OldText: "\tfoo", NewText: ""}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "a\n\nb\n"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 func TestHandleEditFile_NoMatch(t *testing.T) {
 	tempDir := t.TempDir()
 	h := NewHandler([]string{tempDir})
@@ -220,67 +250,6 @@ func TestHandleEditFile_ValidationErrors(t *testing.T) {
 			}
 			if !result.IsError {
 				t.Errorf("expected error for %s", tt.name)
-			}
-		})
-	}
-}
-
-func TestAdjustRelativeIndent(t *testing.T) {
-	tests := []struct {
-		name       string
-		oldLines   []string
-		newLine    string
-		lineIndex  int
-		baseIndent string
-		want       string
-	}{
-		{
-			name:       "zero relative indent",
-			oldLines:   []string{"    old content"},
-			newLine:    "    new content",
-			lineIndex:  0,
-			baseIndent: "        ",
-			want:       "        new content",
-		},
-		{
-			name:       "positive relative indent",
-			oldLines:   []string{"    old content"},
-			newLine:    "        new content",
-			lineIndex:  0,
-			baseIndent: "    ",
-			want:       "        new content",
-		},
-		{
-			name:       "negative relative indent",
-			oldLines:   []string{"        old content"},
-			newLine:    "    new content",
-			lineIndex:  0,
-			baseIndent: "        ",
-			want:       "    new content",
-		},
-		{
-			name:       "negative indent exceeds base",
-			oldLines:   []string{"        old content"},
-			newLine:    "new content",
-			lineIndex:  0,
-			baseIndent: "    ",
-			want:       "new content",
-		},
-		{
-			name:       "line index out of range",
-			oldLines:   []string{},
-			newLine:    "    new content",
-			lineIndex:  0,
-			baseIndent: "        ",
-			want:       "    new content",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := adjustRelativeIndent(tt.oldLines, tt.newLine, tt.lineIndex, tt.baseIndent)
-			if got != tt.want {
-				t.Errorf("adjustRelativeIndent() = %q, want %q", got, tt.want)
 			}
 		})
 	}

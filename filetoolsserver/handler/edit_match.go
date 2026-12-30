@@ -3,11 +3,10 @@
 
 package handler
 
-// Finding oldText and splicing newText in: exact, then whitespace-flexible, then the edit_fuzzy.go fallback.
+// Finding oldText and splicing newText in: exact, then whitespace-flexible, then the edit_fuzzy.go fallback; edit_indent.go fits newText to the file's whitespace.
 
 import (
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 )
@@ -51,10 +50,7 @@ func applyEditsMatching(content string, edits []EditOperation, wholeLines bool) 
 				return "", 0, ambiguousError(edit.OldText, offsetLines(starts))
 			}
 			oldLineCount := len(strings.Split(normalizedOld, "\n"))
-			// Last to first: replacing later blocks leaves earlier indexes valid.
-			for _, start := range slices.Backward(starts) {
-				modifiedContent = replaceLineBlock(modifiedContent, normalizedOld, normalizedNew, start, oldLineCount)
-			}
+			modifiedContent = replaceLineBlocks(modifiedContent, normalizedOld, normalizedNew, starts, oldLineCount)
 			if edit.ReplaceAll {
 				replacements += len(starts)
 			}
@@ -63,7 +59,7 @@ func applyEditsMatching(content string, edits []EditOperation, wholeLines bool) 
 
 		candidate := closestCandidate(modifiedContent, normalizedOld)
 		if edit.Similarity != nil && candidate.start >= 0 && candidate.score >= *edit.Similarity {
-			modifiedContent = replaceLineBlock(modifiedContent, normalizedOld, normalizedNew, candidate.start, candidate.lines)
+			modifiedContent = replaceLineBlocks(modifiedContent, normalizedOld, normalizedNew, []int{candidate.start}, candidate.lines)
 			continue
 		}
 		return "", 0, noMatchError(modifiedContent, candidate, edit.OldText, edit.Similarity)
@@ -150,59 +146,17 @@ func offsetLines(starts []int) []int {
 	return lines
 }
 
-func replaceLineBlock(content, oldText, newText string, start, oldLineCount int) string {
-	contentLines := strings.Split(content, "\n")
-	oldLines := strings.Split(oldText, "\n")
-	newLines := strings.Split(newText, "\n")
-	baseIndent := getLeadingWhitespace(contentLines[start])
-	for i := range newLines {
-		if i == 0 {
-			newLines[i] = baseIndent + strings.TrimLeft(newLines[i], " \t")
-		} else {
-			newLines[i] = adjustRelativeIndent(oldLines, newLines[i], i, baseIndent)
-		}
+// replaceLineBlocks replaces the lineCount lines at each of the ascending starts, which match oldText in all but whitespace.
+func replaceLineBlocks(content, oldText, newText string, starts []int, lineCount int) string {
+	lines, oldLines, newLines := strings.Split(content, "\n"), strings.Split(oldText, "\n"), strings.Split(newText, "\n")
+	result := make([]string, 0, len(lines)+len(starts)*max(0, len(newLines)-lineCount))
+	prev := 0
+	for _, start := range starts {
+		result = append(result, lines[prev:start]...)
+		prev = start + lineCount
+		result = append(result, placeLines(oldLines, newLines, lines[start:prev])...)
 	}
-
-	result := make([]string, 0, len(contentLines)-oldLineCount+len(newLines))
-	result = append(result, contentLines[:start]...)
-	result = append(result, newLines...)
-	result = append(result, contentLines[start+oldLineCount:]...)
-	return strings.Join(result, "\n")
-}
-
-// adjustRelativeIndent applies baseIndent plus the indentation delta between old and new lines.
-func adjustRelativeIndent(oldLines []string, newLine string, lineIndex int, baseIndent string) string {
-	if lineIndex >= len(oldLines) {
-		return newLine
-	}
-
-	oldIndent := getLeadingWhitespace(oldLines[lineIndex])
-	newIndent := getLeadingWhitespace(newLine)
-
-	relativeIndent := len(newIndent) - len(oldIndent)
-	trimmedContent := strings.TrimLeft(newLine, " \t")
-	switch {
-	case relativeIndent > 0:
-		return baseIndent + strings.Repeat(" ", relativeIndent) + trimmedContent
-	case relativeIndent < 0:
-		// Negative indent: trim characters from the end of baseIndent
-		trim := -relativeIndent
-		if trim >= len(baseIndent) {
-			return trimmedContent
-		}
-		return baseIndent[:len(baseIndent)-trim] + trimmedContent
-	default:
-		return baseIndent + trimmedContent
-	}
-}
-
-func getLeadingWhitespace(s string) string {
-	for i, c := range s {
-		if c != ' ' && c != '\t' {
-			return s[:i]
-		}
-	}
-	return s // entire string is whitespace
+	return strings.Join(append(result, lines[prev:]...), "\n")
 }
 
 // ambiguousError names where oldText matched. Instruction-phrased, like the other hints.
