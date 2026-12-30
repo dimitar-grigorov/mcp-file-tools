@@ -114,7 +114,7 @@ func TestApplyEdits_AmbiguousFlexibleMatch(t *testing.T) {
 	}
 }
 
-// Flexible sites go last to first, or a newText with more lines would shift the later ones.
+// A newText with more lines than oldText must not shift the later sites.
 func TestApplyEdits_FlexibleReplaceAllAddsLines(t *testing.T) {
 	content := "  DoIt;\nx\n\tDoIt;\ny\n"
 	got, n, err := applyEdits(content, []EditOperation{{OldText: "   DoIt;", NewText: "Prepare;\nDoIt;", ReplaceAll: true}})

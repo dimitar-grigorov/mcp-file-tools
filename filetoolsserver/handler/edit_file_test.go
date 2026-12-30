@@ -255,67 +255,6 @@ func TestHandleEditFile_ValidationErrors(t *testing.T) {
 	}
 }
 
-func TestAdjustRelativeIndent(t *testing.T) {
-	tests := []struct {
-		name       string
-		oldLines   []string
-		newLine    string
-		lineIndex  int
-		baseIndent string
-		want       string
-	}{
-		{
-			name:       "zero relative indent",
-			oldLines:   []string{"    old content"},
-			newLine:    "    new content",
-			lineIndex:  0,
-			baseIndent: "        ",
-			want:       "        new content",
-		},
-		{
-			name:       "positive relative indent",
-			oldLines:   []string{"    old content"},
-			newLine:    "        new content",
-			lineIndex:  0,
-			baseIndent: "    ",
-			want:       "        new content",
-		},
-		{
-			name:       "negative relative indent",
-			oldLines:   []string{"        old content"},
-			newLine:    "    new content",
-			lineIndex:  0,
-			baseIndent: "        ",
-			want:       "    new content",
-		},
-		{
-			name:       "negative indent exceeds base",
-			oldLines:   []string{"        old content"},
-			newLine:    "new content",
-			lineIndex:  0,
-			baseIndent: "    ",
-			want:       "new content",
-		},
-		{
-			name:       "line index out of range",
-			oldLines:   []string{},
-			newLine:    "    new content",
-			lineIndex:  0,
-			baseIndent: "        ",
-			want:       "    new content",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := adjustRelativeIndent(tt.oldLines, tt.newLine, tt.lineIndex, tt.baseIndent)
-			if got != tt.want {
-				t.Errorf("adjustRelativeIndent() = %q, want %q", got, tt.want)
-			}
-		})
-	}
-}
-
 func TestHandleEditFile_NegativeRelativeIndent(t *testing.T) {
 	tempDir := t.TempDir()
 	h := NewHandler([]string{tempDir})
