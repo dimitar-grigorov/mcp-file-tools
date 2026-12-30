@@ -124,6 +124,36 @@ func TestHandleEditFile_WhitespaceFlexible(t *testing.T) {
 	}
 }
 
+// A whitespace-flexible edit of a tab-indented block must keep tabs (not turn
+// the extra level into a space), keep blank lines blank (no trailing indent),
+// and re-indent lines past the end of oldText like the rest of the block.
+func TestApplyEdits_FlexibleKeepsTabsAndBlankLines(t *testing.T) {
+	content := "\t\tif x {\n\t\t\told()\n\t\t}\n"
+	got, _, err := applyEdits(content, []EditOperation{{
+		OldText: "\tif x {\n\t\told()\n\t}",
+		NewText: "\tif x {\n\n\t\tnew()\n\t}",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "\t\tif x {\n\n\t\t\tnew()\n\t\t}\n"
+	if got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// Deleting a line through the flexible path leaves an empty line, as the
+// exact path does, not a line holding the old indentation.
+func TestApplyEdits_FlexibleEmptyNewText(t *testing.T) {
+	got, _, err := applyEdits("a\n    foo\nb\n", []EditOperation{{OldText: "\tfoo", NewText: ""}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "a\n\nb\n"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 func TestHandleEditFile_NoMatch(t *testing.T) {
 	tempDir := t.TempDir()
 	h := NewHandler([]string{tempDir})

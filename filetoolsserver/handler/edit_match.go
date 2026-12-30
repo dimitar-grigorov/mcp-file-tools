@@ -156,7 +156,9 @@ func replaceLineBlock(content, oldText, newText string, start, oldLineCount int)
 	newLines := strings.Split(newText, "\n")
 	baseIndent := getLeadingWhitespace(contentLines[start])
 	for i := range newLines {
-		if i == 0 {
+		if strings.TrimLeft(newLines[i], " \t") == "" {
+			newLines[i] = "" // a blank line carries no indentation
+		} else if i == 0 {
 			newLines[i] = baseIndent + strings.TrimLeft(newLines[i], " \t")
 		} else {
 			newLines[i] = adjustRelativeIndent(oldLines, newLines[i], i, baseIndent)
@@ -171,28 +173,46 @@ func replaceLineBlock(content, oldText, newText string, start, oldLineCount int)
 }
 
 // adjustRelativeIndent applies baseIndent plus the indentation delta between old and new lines.
+// The delta is carried over as written, so an extra tab stays a tab instead of
+// becoming a space. A line past the end of oldText is measured against its
+// first line, the block's own level.
 func adjustRelativeIndent(oldLines []string, newLine string, lineIndex int, baseIndent string) string {
-	if lineIndex >= len(oldLines) {
+	trimmedContent := strings.TrimLeft(newLine, " \t")
+	if trimmedContent == "" {
+		return ""
+	}
+	if len(oldLines) == 0 {
 		return newLine
 	}
-
-	oldIndent := getLeadingWhitespace(oldLines[lineIndex])
+	oldLine := oldLines[0]
+	if lineIndex < len(oldLines) {
+		oldLine = oldLines[lineIndex]
+	}
+	oldIndent := getLeadingWhitespace(oldLine)
 	newIndent := getLeadingWhitespace(newLine)
 
-	relativeIndent := len(newIndent) - len(oldIndent)
-	trimmedContent := strings.TrimLeft(newLine, " \t")
 	switch {
-	case relativeIndent > 0:
-		return baseIndent + strings.Repeat(" ", relativeIndent) + trimmedContent
-	case relativeIndent < 0:
-		// Negative indent: trim characters from the end of baseIndent
-		trim := -relativeIndent
-		if trim >= len(baseIndent) {
+	case strings.HasPrefix(newIndent, oldIndent):
+		return baseIndent + newIndent[len(oldIndent):] + trimmedContent
+	case strings.HasPrefix(oldIndent, newIndent):
+		removed := oldIndent[len(newIndent):]
+		if strings.HasSuffix(baseIndent, removed) {
+			return baseIndent[:len(baseIndent)-len(removed)] + trimmedContent
+		}
+		if len(removed) >= len(baseIndent) {
 			return trimmedContent
 		}
-		return baseIndent[:len(baseIndent)-trim] + trimmedContent
+		return baseIndent[:len(baseIndent)-len(removed)] + trimmedContent
 	default:
-		return baseIndent + trimmedContent
+		// Indent changed kind (tabs for spaces or the reverse): shift by length.
+		relativeIndent := len(newIndent) - len(oldIndent)
+		if relativeIndent > 0 {
+			return baseIndent + strings.Repeat(" ", relativeIndent) + trimmedContent
+		}
+		if -relativeIndent >= len(baseIndent) {
+			return trimmedContent
+		}
+		return baseIndent[:len(baseIndent)+relativeIndent] + trimmedContent
 	}
 }
 
